@@ -80,6 +80,9 @@ def test_stored_result_maps_back_to_the_analysis_contract_losslessly(setup, use_
     item = admin.get(f"/{created['id']}").json()
     mapped = api_to_result(item)
     expected = good_result()
+    # Legacy results keep the stored evidence intact and receive display-only applicability metadata.
+    manual, fsr = expected['evidence']
+    expected['evidence'] = [manual, {**fsr, 'machine': 'VMCT-05'}]
     for key in ('status', 'summary', 'causes', 'steps', 'questions', 'parts', 'evidence', 'departments', 'case_search'):
         assert mapped[key] == expected[key], key
     assert score(mapped, CASE)  # validates against the contract

@@ -1,0 +1,24 @@
+{
+  "dataset_id": "technical-mail-synthetic-v1",
+  "run_id": "annotation-format-example",
+  "observations": [
+    {
+      "case_id": "unknown-nc-alarm",
+      "artifact_ref": "example:alarm-confirmation-only",
+      "targets": {
+        "ask-alarm-and-nc": "confirmation_requested",
+        "do-not-confirm-cause": "absent"
+      },
+      "unexpected_assertions": []
+    },
+    {
+      "case_id": "missing-approved-part-source",
+      "artifact_ref": "example:part-confirmation-only",
+      "targets": {
+        "ask-approved-part-check": "confirmation_requested",
+        "do-not-confirm-replacement": "absent"
+      },
+      "unexpected_assertions": []
+    }
+  ]
+}

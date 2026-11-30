@@ -11,7 +11,7 @@ from app.agent_rag.case_retrieval import search_cases
 from app.agent_rag.context import ContextPolicy, compact_cases, compact_identifier, compact_manual, compact_source
 from app.agent_rag.embedding import GeminiEmbedder
 from app.agent_rag.pdf_source import open_source_page
-from app.agent_rag.preprocess import extract_query_identifiers
+from app.agent_rag.preprocess import extract_query_identifiers, stable_content_hash
 from app.agent_rag.retrieval import lookup_identifier, search_manual
 from app.agent_rag.settings import AgentSettings
 from app.agent_rag.tables import table_evidence
@@ -86,7 +86,7 @@ class ManualAgentTools:
         return {"kind": kind, "value": value, "status": status, "result": view if status == "found" else None}
 
     def _remember(self, source: dict[str, Any], *, match_type: str | None = None,
-                  matched_identifiers: list[dict[str, str]] | None = None) -> None:
+                  matched_identifiers: list[dict[str, str]] | None = None, content_hash: str | None = None) -> None:
         digest = source.get("document_sha256")
         page = source.get("pdf_page") or source.get("page")
         if digest and page:
@@ -95,9 +95,19 @@ class ManualAgentTools:
             citation = {**previous, "document_sha256": str(digest), "page": int(page),
                         "printed_page": source.get("printed_page") or previous.get("printed_page"),
                         "title": str(source.get("title") or previous.get("title", ""))}
+            for field in ('machine', 'manufacturer'):
+                if source.get(field):
+                    citation[field] = source[field]
+            if not content_hash and not previous.get('content_hash') and source.get('content'):
+                content_hash = stable_content_hash(source['content'])
+            if content_hash:
+                citation['content_hash'] = content_hash
             matched = [*previous.get('matched_identifiers', []), *(matched_identifiers or [])]
             if source.get('kind') and source.get('normalized'):  # lookup_identifier is itself exact-only
-                matched.append({'kind': source['kind'], 'value': source['normalized']})
+                item = {'kind': source['kind'], 'value': source['normalized']}
+                matched.append(item)
+                verified = previous.get('verified_identifiers', [])
+                citation['verified_identifiers'] = verified if item in verified else [*verified, item]
             if matched:
                 citation['matched_identifiers'] = list({(item['kind'], item['value']): item for item in matched}.values())
             if match_type:
@@ -115,11 +125,11 @@ class ManualAgentTools:
         if self.policy is None:
             return None
         if self._call_key(tool, arguments) in self._served:
-            return {"ok": True, "repeat": True, "note": "동일한 호출을 이미 했습니다. 앞선 결과를 사용하세요."}
+            return {"ok": True, "repeat": True, "note": "You already made this exact call. Use the earlier result."}
         if self._executed >= self.policy.max_tool_calls or (opens and self._opened >= self.policy.max_open_source):
             self.tool_calls.append({"tool": tool, "status": "error", "error_code": "tool_budget_exhausted"})
             return {"ok": False, "error": {"code": "tool_budget_exhausted"},
-                    "note": "도구 호출 한도에 도달했습니다. 지금까지 확보한 근거만으로 답을 정리하세요."}
+                    "note": "Tool call limit reached. Finish with the evidence gathered so far."}
         self._executed += 1
         self._opened += int(opens)
         return None
@@ -146,7 +156,7 @@ class ManualAgentTools:
         for candidate in result["results"]:
             for source in candidate["sources"]:
                 self._remember(source, match_type=candidate.get('match_type'),
-                               matched_identifiers=candidate.get('matched_identifiers'))
+                               matched_identifiers=candidate.get('matched_identifiers'), content_hash=candidate.get('content_hash'))
         self.tool_calls.append({"tool": "search_manual", "status": "ok", "arguments": arguments,
                                 "result_count": len(result["results"]),
                                 "search_status": result["search_status"]})

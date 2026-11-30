@@ -205,7 +205,7 @@ def test_tool_calls_stop_at_the_budget_and_tell_the_model_to_answer_with_what_it
     for index in range(3):
         assert tools.search_manual(f'질의 {index}')['results']
     blocked = tools.search_manual('질의 4')
-    assert blocked['ok'] is False and blocked['error']['code'] == 'tool_budget_exhausted' and '지금까지' in blocked['note']
+    assert blocked['ok'] is False and blocked['error']['code'] == 'tool_budget_exhausted' and 'gathered so far' in blocked['note']
     assert len(spy.calls) == 3
     assert tools.tool_calls[-1] == {'tool': 'search_manual', 'status': 'error', 'error_code': 'tool_budget_exhausted'}
 
@@ -270,7 +270,7 @@ def test_prompt_cache_key_is_sent_only_when_configured():
 
 
 def test_instructions_explain_that_results_are_excerpts_and_budgeted():
-    assert '발췌' in INSTRUCTIONS and 'open_source' in INSTRUCTIONS and '중복' in INSTRUCTIONS
+    assert 'excerpts' in INSTRUCTIONS and 'open_source' in INSTRUCTIONS and 'duplicate' in INSTRUCTIONS
 
 
 def test_token_usage_including_cache_hits_is_logged_for_every_analysis(caplog, spy):

@@ -6,7 +6,11 @@ import asyncio
 import base64
 import json
 from contextlib import asynccontextmanager
+from ipaddress import IPv6Address
 from pathlib import Path
+from uuid import uuid4
+
+from fastapi import Request
 
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
@@ -15,6 +19,7 @@ import app.agent_rag.tools as agent_tools
 from app.agent_rag.settings import AgentSettings
 from app.service_requests import chat
 
+from app.llm_budget import client_ip
 from app.mail.deps import get_mail_sender
 from app.main import app
 from app.service_requests.analysis import get_analysis_runner
@@ -65,6 +70,14 @@ class NoMail:
 
 
 app.dependency_overrides[get_mail_sender] = lambda: NoMail()
+
+
+def simulated_ip(request: Request):
+    # Other workflow tests simulate distinct visits; the quota scenario opts into a shared IP.
+    return '198.51.100.7' if request.headers.get('x-e2e-fixed-ip') == '1' else str(IPv6Address(uuid4().int))
+
+
+app.dependency_overrides[client_ip] = simulated_ip
 
 
 # --- operator chat: scripted model; retrieval of cases and manuals is stubbed (the E2E database has no corpus) ---

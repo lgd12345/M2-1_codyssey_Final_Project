@@ -49,7 +49,7 @@ def test_proposing_a_reanalysis_starts_nothing(env):
     clients, identity, runner = env
     before = item(clients, 'staff', identity)
     out = propose_again(clients, identity)
-    assert out['ok'] and out['status'] == 'proposed' and '실행되지 않았습니다' in out['note']
+    assert out['ok'] and out['status'] == 'proposed' and 'has not run' in out['note']
     after = item(clients, 'staff', identity)
     assert after['status'] == before['status'] == '처리 중'
     assert after['history'] == before['history'] and len(runner.inputs) == 1
@@ -159,5 +159,5 @@ def test_session_csrf_and_origin_are_required(env):
 
 def test_instructions_describe_operator_confirmation_and_no_fact_storage():
     assert 'propose_reanalysis' in chat.SYSTEM and 'propose_additional_info' not in chat.SYSTEM
-    assert '카드' in chat.SYSTEM and '직접 실행하지 않는다' in chat.SYSTEM
-    assert '별도 정보를 저장하는 기능은 없으므로' in chat.SYSTEM
+    assert 'card' in chat.SYSTEM and 'do not run it yourself' in chat.SYSTEM
+    assert 'store extra information' in chat.SYSTEM

@@ -41,6 +41,7 @@ def closed(clients, equipment):
 
 OPERATOR_ACTIONS = [
     ('post', 'reanalysis', None), ('post', 'resolution', {'note': RESULT}),
+    ('post', 'reclassification', {'reason': '스핀들 이상', 'note': '확인'}),
 ]
 
 

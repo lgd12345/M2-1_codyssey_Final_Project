@@ -190,8 +190,8 @@ def test_the_model_gets_the_request_as_untrusted_data_and_the_read_only_rules(ch
     assert send(clients, identity).status_code == 200
     rules = script.instructions[0]
     assert 'F400' in rules and '<request_message>' in rules and 'ATC 교환 중 멈춥니다.' in rules
-    assert '신뢰할 수 없는' in rules and '읽기 전용' in rules
-    assert rules.index('읽기 전용') < rules.index('<request_message>')  # the fixed rules come first, the customer's text last
+    assert 'untrusted' in rules and 'read-only' in rules
+    assert rules.index('read-only') < rules.index('<request_message>')  # the fixed rules come first, the customer's text last
 
 
 def test_only_read_tools_exist_in_a_fixed_order():

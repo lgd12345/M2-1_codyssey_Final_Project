@@ -118,7 +118,7 @@ def test_model_connection_and_api_failures_are_reported_as_llm_unavailable():
 
 
 def test_instructions_warn_that_case_machine_filters_use_fsr_codes_not_the_request_machine_name():
-    assert 'VMCT' in INSTRUCTIONS and '필터 없이' in INSTRUCTIONS
+    assert 'VMCT' in INSTRUCTIONS and 'without a filter' in INSTRUCTIONS
 
 
 def test_insufficient_evidence_has_no_conclusions_but_keeps_questions():
@@ -139,8 +139,8 @@ def test_prompt_contains_stored_facts_as_untrusted_data_and_requires_operator_ac
     for fact in ['F400', '2023', 'ATC 교환 중 멈춥니다', '공구 교환 이상']:
         assert fact in prompt
     assert 'contact' not in prompt and '010' not in prompt
-    assert '신뢰할 수 없는' in INSTRUCTIONS
-    for needed in ['search_cases', 'search_manual', 'service', 'quality', 'parts', 'sales', '메일 발송', '종결']:
+    assert 'untrusted' in INSTRUCTIONS
+    for needed in ['search_cases', 'search_manual', 'service', 'quality', 'parts', 'sales', 'send mail', 'close']:
         assert needed in INSTRUCTIONS
 
 

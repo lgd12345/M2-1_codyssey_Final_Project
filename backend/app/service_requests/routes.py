@@ -14,10 +14,12 @@ from psycopg.types.json import Jsonb
 
 from app.auth.deps import database, require_user, require_customer_csrf, require_operator_csrf
 from app.auth.service import AuthError, SessionInfo
+from app.llm_budget import client_ip, consume
 from app.mail import outbox as mail_outbox
 from app.mail.deps import get_mail_sender
 from app.service_requests import analysis as analysis_flow
 from app.service_requests import views
+from app.service_requests.reason_check import suggest_reason
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix='/api/v1/service-requests', tags=['service-requests'])
@@ -42,17 +44,30 @@ class Input(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
 
 
+Reason = Literal['공구 교환 이상', '스핀들 이상', '이송축 이상', '유압·공압·윤활 이상', '알람·전장 이상', '가공 정밀도 이상', '부품 교체·문의', '교육·기술지원', '기타 증상']
+
+
 class Intake(Input):
     equipment_id: UUID
-    reason: Literal['공구 교환 이상', '스핀들 이상', '이송축 이상', '유압·공압·윤활 이상', '알람·전장 이상', '가공 정밀도 이상', '부품 교체·문의', '교육·기술지원', '기타 증상']
+    reason: Reason
     message: str = Field(min_length=1, max_length=10000)
     alarm_numbers: list[str] = Field(default_factory=list, max_length=20)
+    serial_number: str | None = Field(default=None, max_length=80)
+    nc_series: str | None = Field(default=None, max_length=80)
+    occurrence_conditions: str | None = Field(default=None, max_length=1000)
+
+    @field_validator('serial_number', 'nc_series', 'occurrence_conditions')
+    @classmethod
+    def optional_text(cls, value):
+        if value and '\x00' in value:
+            raise ValueError('invalid character')
+        return value or None
 
     @field_validator('alarm_numbers')
     @classmethod
     def alarms(cls, values):
-        if any(len(value.strip()) > 80 for value in values):
-            raise ValueError('alarm number too long')
+        if any(len(value.strip()) > 80 or '\x00' in value for value in values):
+            raise ValueError('invalid alarm number')
         return [value.strip() for value in values if value.strip()]
 
 
@@ -95,6 +110,17 @@ def context(session: SessionInfo = Depends(require_user)):
         return {'company': company, 'equipment': rows, 'can_submit': bool(rows)}
 
 
+class ReasonCheck(Input):
+    reason: Reason
+    message: str = Field(max_length=10000)
+
+
+@router.post('/reason-check')
+def reason_check(body: ReasonCheck, session: SessionInfo = Depends(require_customer_csrf)):
+    """A hint shown while filing: the type the message fits better, or null. It never blocks or changes anything."""
+    return {'suggested': suggest_reason(body.message, body.reason)}
+
+
 @router.post('', status_code=201)
 def create(body: Intake, background: BackgroundTasks, session: SessionInfo = Depends(require_customer_csrf),
            sender=Depends(get_mail_sender)):
@@ -109,11 +135,12 @@ def create(body: Intake, background: BackgroundTasks, session: SessionInfo = Dep
                 raise RequestNotFound()
             snapshot = {'company': company['name'], 'machine': equipment['machine']}
             row = cursor.execute('''INSERT INTO service_request
-                (equipment_id,company_id,created_by,title,reason,message,alarm_numbers,equipment_snapshot)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *''',
+                (equipment_id,company_id,created_by,title,reason,message,alarm_numbers,equipment_snapshot,
+                 serial_number,nc_series,occurrence_conditions)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id''',
                                  (equipment['id'], company['id'], session.user.id, body.message[:80],
-                                  body.reason, body.message, Jsonb(body.alarm_numbers),
-                                  Jsonb(snapshot))).fetchone()
+                                  body.reason, body.message, Jsonb(body.alarm_numbers), Jsonb(snapshot),
+                                  body.serial_number, body.nc_series, body.occurrence_conditions)).fetchone()
         queue_mail(connection, background, sender, row['id'], 'received')
         return views.fetch_items(connection, 'r.id=%s', (row['id'],), staff=False)[0]
 
@@ -146,13 +173,14 @@ def request_number(identity: str) -> int:
 
 
 @router.get('/{identity}')
-def detail(identity: str, session: SessionInfo = Depends(require_user)):
+def detail(identity: str, session: SessionInfo = Depends(require_user), sender=Depends(get_mail_sender)):
     number = request_number(identity)
     with request_database() as connection:
         analysis_flow.recover_orphans(connection)
         company_id = access_company(connection, session)
         found = views.fetch_items(connection, 'r.id=%s AND (%s OR r.company_id=%s)',
-                                  (number, session.user.role == 'admin', company_id), staff=session.user.role == 'admin')
+                                  (number, session.user.role == 'admin', company_id), staff=session.user.role == 'admin',
+                                  customer_notifications=sender is not None)
         if not found:
             raise RequestNotFound()
         return found[0]
@@ -190,10 +218,11 @@ async def execute_analysis(analysis_id, request_input, runner) -> None:
 def start_analysis(identity: str, background: BackgroundTasks, body: NoBody | None = None,
                    session: SessionInfo = Depends(require_operator_csrf),
                    runner: analysis_flow.AnalysisRunner = Depends(analysis_flow.get_analysis_runner),
-                   sender=Depends(get_mail_sender)):
+                   sender=Depends(get_mail_sender), ip: str = Depends(client_ip)):
     number = request_number(identity)
-    with request_database() as connection:
+    with request_database() as connection, connection.transaction():
         analysis_id, request_input, started = analysis_flow.begin(connection, number, session.user.id)
+        consume(connection, ip, 'analysis')
         if started:  # the request just became 처리 중: tell the customer once
             queue_mail(connection, background, sender, number, 'approved')
     background.add_task(execute_analysis, analysis_id, request_input, runner)

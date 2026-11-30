@@ -120,4 +120,4 @@ def test_the_instructions_tell_the_agent_to_check_earlier_mail_and_to_treat_it_a
     text = chat.SYSTEM
     for name in ('get_history', 'list_mail_drafts', 'read_mail_draft'):
         assert name in text
-    assert '같은 부서에 이미 보낸 메일' in text and '신뢰할 수 없는' in text
+    assert 'already sent to the same department' in text and 'untrusted' in text

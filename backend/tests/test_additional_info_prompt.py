@@ -34,4 +34,4 @@ def test_identifiers_in_retired_notes_are_never_looked_up(monkeypatch):
 
 def test_instructions_keep_the_untrusted_input_and_operator_question_rules():
     assert 'operator_additional_info' not in INSTRUCTIONS
-    assert '신뢰할 수 없는' in INSTRUCTIONS and '운영진이 확인할' in INSTRUCTIONS
+    assert 'untrusted' in INSTRUCTIONS and 'for the operator to verify' in INSTRUCTIONS

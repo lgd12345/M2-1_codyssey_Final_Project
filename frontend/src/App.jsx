@@ -9,6 +9,7 @@ import { CaseList } from './pages/CaseList.jsx'
 import { CaseDetail } from './pages/CaseDetail.jsx'
 import { PortalList } from './pages/PortalList.jsx'
 import { PortalDetail } from './pages/PortalDetail.jsx'
+import { photoPath } from './domain/photos.js'
 import { Departments } from './pages/Departments.jsx'
 
 const TITLES = {
@@ -78,11 +79,15 @@ export function App({ theme }) {
     return () => { active = false }
   }, [auth, hash, refresh])
 
-  const createRequest = useCallback(async intake => {
-    const result = await call('/service-requests', { method: 'POST', body: intake, csrf: auth?.csrf_token })
-    setRefresh(value => value + 1)
-    return result
-  }, [auth?.csrf_token])
+  const createRequest = useCallback(intake => call('/service-requests', {
+    method: 'POST', body: intake, csrf: auth?.csrf_token,
+  }), [auth?.csrf_token])
+  const uploadPhoto = useCallback((id, { file, mediaType, slot }) => call(photoPath(id, slot), {
+    method: 'PUT', blob: file, mediaType, csrf: auth?.csrf_token,
+  }), [auth?.csrf_token])
+
+  // A hint only: the answer never blocks or changes the filing.
+  const checkReason = useCallback(body => call('/service-requests/reason-check', { method: 'POST', body, csrf: auth?.csrf_token }), [auth?.csrf_token])
 
   const [analysisError, setAnalysisError] = useState('')
   const [analysisStarting, setAnalysisStarting] = useState(false)
@@ -130,10 +135,12 @@ export function App({ theme }) {
           setWorkspace(state => ({ ...state, detail: state.detail?.id === result.id ? result : state.detail,
             cases: state.cases.map(c => c.id === result.id ? result : c) }))
         } else await refreshAll(action.id)
+        return true
       } catch (error) {
         if (error.status === 401) { setAuth({ authenticated: false }); return }
         setActionError(error.message)
         await refreshAll(action.id).catch(() => {}) // show what the server actually has
+        return false
       }
     }
     queue.current = queue.current.then(run, run)
@@ -168,7 +175,7 @@ export function App({ theme }) {
   else if (view && workspace.error) content = <section className="center-card"><h1>요청을 불러오지 못했습니다</h1><p className="error" role="alert">{workspace.error}</p><button onClick={() => setRefresh(value => value + 1)}>다시 시도</button></section>
   else if (route.name === 'list') content = <CaseList cases={cases} />
   else if (route.name === 'detail') content = <CaseDetail key={route.id} item={item} me={me} dispatch={dispatch} onAnalyze={startAnalysis} analyzing={analysisStarting} analysisError={analysisError} csrf={auth?.csrf_token} onChanged={() => refreshDetail(route.id)} />
-  else if (route.name === 'portal-list' || route.name === 'portal-new') content = <PortalList cases={cases} company={workspace.context?.company?.name} onCreate={createRequest} equipment={equipment} modalOpen={route.name === 'portal-new'} />
+  else if (route.name === 'portal-list' || route.name === 'portal-new') content = <PortalList cases={cases} company={workspace.context?.company?.name} onCreate={createRequest} onUploadPhoto={uploadPhoto} onCheckReason={checkReason} equipment={equipment} modalOpen={route.name === 'portal-new'} related={route.related} />
   else if (route.name === 'portal-detail') content = <PortalDetail key={route.id} item={item} />
   else if (route.name === 'departments') content = <Departments csrf={auth?.csrf_token} />
   else content = <section className="center-card"><h1>페이지를 찾을 수 없습니다</h1><a href={authed ? homeForRole(auth.user.role) : '#/home'}>처음으로</a></section>

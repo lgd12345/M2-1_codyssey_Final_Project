@@ -104,10 +104,10 @@ def test_prompt_contains_lookup_outcomes_after_the_fixed_header_and_before_the_f
     monkeypatch.setattr('app.agent_rag.tools.lookup_identifier', fake_lookup({'2023'}))
     lookups = [registry.check_identifier(kind, value) for kind, value in detected_identifiers(MESSAGE)]
     prompt = build_prompt(MESSAGE, lookups)
-    assert prompt.index('식별자 조회 결과') < prompt.index('<request_message>')
-    assert 'alarm_number 2023: 찾음' in prompt and '2023 설명 본문' in prompt
-    assert 'part_no 2064-75-114-00: 색인된 매뉴얼에서 찾지 못함' in prompt
-    assert '식별자 조회 결과: 없음' in build_prompt({**REQUEST, 'alarm_numbers': [], 'message': 'ATC'}, [])
+    assert prompt.index('Identifier lookup results') < prompt.index('<request_message>')
+    assert 'alarm_number 2023: found' in prompt and '2023 설명 본문' in prompt
+    assert 'part_no 2064-75-114-00: not found in indexed manuals' in prompt
+    assert 'Identifier lookup results: none' in build_prompt({**REQUEST, 'alarm_numbers': [], 'message': 'ATC'}, [])
 
 
 def test_failed_precheck_tells_the_model_it_may_look_up_itself(monkeypatch):
@@ -115,7 +115,7 @@ def test_failed_precheck_tells_the_model_it_may_look_up_itself(monkeypatch):
                         lambda *a, **k: (_ for _ in ()).throw(psycopg.OperationalError('x')))
     registry = tools()
     prompt = build_prompt(MESSAGE, [registry.check_identifier('alarm_number', '2023')])
-    assert 'alarm_number 2023: 조회 실패' in prompt
+    assert 'alarm_number 2023: lookup failed' in prompt
 
 
 def test_agent_lookup_is_recorded_once_with_its_own_source_and_never_duplicates_the_server(monkeypatch):
@@ -132,7 +132,7 @@ def test_agent_lookup_is_recorded_once_with_its_own_source_and_never_duplicates_
 
 
 def test_instructions_use_server_lookup_results_and_forbid_explaining_a_missed_number():
-    assert '식별자 조회 결과' in INSTRUCTIONS and '찾지 못' in INSTRUCTIONS and 'lookup_identifier' in INSTRUCTIONS
+    assert 'Identifier lookup results' in INSTRUCTIONS and 'was not found' in INSTRUCTIONS and 'lookup_identifier' in INSTRUCTIONS
 
 
 def test_stored_contract_accepts_checks_rejects_unknown_status_and_old_results_default_to_empty():

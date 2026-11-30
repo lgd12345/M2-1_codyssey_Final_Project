@@ -224,7 +224,9 @@ def test_a_context_search_cannot_erase_an_earlier_exact_match_and_open_source_pr
         verification='verified', converted_text='2023 TOOL POT', pdf_text='', asset_id='test', image_png=b'png'))
     registry.open_source(DIGEST, 45)
     assert registry.available_citations[(DIGEST, 45)]['matched_identifiers'] == matched
-    assert '2023' in run(output(), registry)['evidence'][0]['note']
+    note = run(output(), registry)['evidence'][0]['note']
+    assert '검색 결과 묶음에서 일치한 식별자: alarm_number:2023' in note
+    assert '이 페이지의 정확 일치 근거로 자동 확인된 것은 아닙니다' in note
 
 
 def test_instructions_separate_number_confirmation_from_symptom_relevance():

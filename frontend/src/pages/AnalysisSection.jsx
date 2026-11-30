@@ -32,11 +32,24 @@ export function AnalysisBubble({ analysis: a, item, current, revision, dispatch,
       {a.causes.length > 0 && (
         <>
           <h3>원인 후보</h3>
+          <details className="evidence-fold">
+            <summary>가능성 등급 기준</summary>
+            <p className="muted small">고장 확률이 아니라 인용한 근거의 적용 강도입니다. 서버가 아래 기준으로 상한을 정하며, AI가 더 낮게 제안한 등급은 유지합니다.</p>
+            <ul className="small">
+              <li><strong>높음:</strong> 동일 기종 근거에서 접수 식별자가 정확히 일치하거나, 동일 기종의 서로 다른 근거가 2건 이상</li>
+              <li><strong>중간:</strong> 동일 기종 근거가 1건이거나, 적용 기종을 확인하지 못한 증상 참고 자료</li>
+              <li><strong>낮음:</strong> 타 기종 사례 또는 요청 NC와 표기가 다른 자료만 인용</li>
+            </ul>
+          </details>
+          {a.causes.some(c => !c.levelBasis) && <p className="muted small">기존 분석은 당시 등급을 표시합니다. 새 기준은 재분석할 때 적용됩니다.</p>}
           <ol className="causes">
             {a.causes.map((c) => (
               <li key={c.title}>
                 <div className="cause-head"><strong>{c.title}</strong><span className={`lozenge level-${c.level}`}>가능성 {c.level}</span></div>
+                {c.levelBasis && <p className="muted small">{c.levelBasis}</p>}
                 <p className="source">출처: {c.evidence.map((id) => sourceOf(a, id).source).join(' · ')}</p>
+                {c.evidence.some(id => sourceOf(a, id).crossModel) && <span className="lozenge lozenge-yellow">타 기종 사례 포함</span>}
+                {c.evidence.some(id => sourceOf(a, id).ncConflict) && <span className="lozenge lozenge-yellow reason-badge">NC 표기 불일치 포함</span>}
                 <details><summary>자세히</summary><p>{c.detail}</p></details>
               </li>
             ))}
@@ -72,6 +85,7 @@ export function AnalysisBubble({ analysis: a, item, current, revision, dispatch,
       )}
       {manuals.length > 0 && (
         <details className="evidence-fold"><summary>관련 문서 {manuals.length}건 (보기)</summary>
+          <p className="muted small">NC와 개정판은 자료에 표시된 정보입니다. 실제 장비의 NC와 매뉴얼 적용 조건을 원본에서 확인하세요.</p>
           <ul className="evidence">{manuals.map((e) => <EvidenceRow key={e.id} e={e} open={open} setOpen={setOpen} itemId={item.id} revision={pageRevision} />)}</ul>
         </details>
       )}
@@ -90,6 +104,13 @@ function EvidenceRow({ e, open, setOpen, itemId, revision }) {
     <li className={isOpen ? 'open' : ''}>
       <button className="evidence-head" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : e.id)}>
         <strong>{e.title}</strong><small>출처: {e.source}</small>
+        {e.crossModel && <span className="lozenge lozenge-yellow">타 기종 사례</span>}
+        {e.kind === 'fsr' && e.crossModel == null && <span className="lozenge">기종 일치 미확인</span>}
+        {e.kind === 'manual' && <span>
+          <span className="lozenge">{e.manualNc ? 'NC: ' + e.manualNc : 'NC 미표기'}</span>
+          <span className="lozenge reason-badge">{e.manualRevision ?? '개정판 미표기'}</span>
+          {e.ncConflict && <span className="lozenge lozenge-yellow reason-badge">NC 표기 불일치</span>}
+        </span>}
       </button>
       {isOpen && <div className="evidence-body"><pre>{e.excerpt}</pre><p className="note">적용 시 주의: {e.note}</p>
         {e.ref && itemId && <SourcePageButton itemId={itemId} evidenceId={e.id} title={e.title} revision={revision} />}</div>}

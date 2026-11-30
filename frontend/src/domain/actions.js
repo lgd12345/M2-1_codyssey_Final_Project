@@ -1,3 +1,6 @@
+import { CALL_REASONS } from './catalog.js'
+import { triageValues } from './triage.js'
+
 // Maps screen actions to server requests. The browser chooses only the action and user-entered text;
 // actors, times, identifiers of created records and company scope are decided by the server.
 const ID = /^CLM-\d{3,19}$/
@@ -10,6 +13,15 @@ export function requestFor(action, item) {
   switch (action.type) {
     case 'REANALYZE': return post(`${base}/reanalysis`, undefined, 'accepted')
     case 'RESOLVE': return post(`${base}/resolution`, { note: action.note ?? '' })
+    // Correct the intake type, or confirm it (the same type). The server records who and when.
+    case 'RECLASSIFY':
+      if (!CALL_REASONS.includes(action.reason)) throw new Error('올바르지 않은 접수 유형입니다.')
+      return post(`${base}/reclassification`, { reason: action.reason, note: action.note ?? '' })
+    case 'UPDATE_TRIAGE': {
+      const body = Object.fromEntries(Object.keys(triageValues()).filter(key => Object.hasOwn(action.patch, key))
+        .map(key => [key, action.patch[key]]))
+      return { method: 'PATCH', path: base + '/triage', body, result: 'item' }
+    }
     default: throw new Error('지원하지 않는 작업입니다.')
   }
 }

@@ -11,6 +11,7 @@ from psycopg.rows import dict_row
 
 from app.auth.deps import require_operator_csrf
 from app.auth.service import AuthError, SessionInfo
+from app.llm_budget import client_ip, consume
 from app.service_requests import analysis as analysis_flow
 from app.service_requests import views, workflow
 from app.service_requests.routes import Input, execute_analysis, request_database, request_number
@@ -44,7 +45,7 @@ def propose(connection, number: int, kind: str, text: str = '') -> dict[str, Any
         (number, kind, text)).fetchone()
     pid = existing[0] if existing else connection.execute(
         'INSERT INTO service_chat_proposal(request_id,kind,text) VALUES (%s,%s,%s) RETURNING id', (number, kind, text)).fetchone()[0]
-    note = '재분석은 아직 실행되지 않았습니다. 운영진이 카드에서 확인을 눌러야 시작됩니다.'
+    note = 'The re-analysis has not run. It starts only when the operator presses confirm on the card.'
     return {'ok': True, 'status': 'proposed', 'proposal_id': pid, 'kind': kind, 'note': note}
 
 
@@ -71,12 +72,14 @@ class Empty(Input):
 @router.post('/{identity}/proposals/{proposal_id}/confirm')
 def confirm(identity: str, proposal_id: int, response: Response, background: BackgroundTasks, body: Empty | None = None,
             session: SessionInfo = Depends(require_operator_csrf),
-            runner: analysis_flow.AnalysisRunner = Depends(analysis_flow.get_analysis_runner)):
+            runner: analysis_flow.AnalysisRunner = Depends(analysis_flow.get_analysis_runner),
+            ip: str = Depends(client_ip)):
     number = request_number(identity)
-    with request_database() as connection:
+    with request_database() as connection, connection.transaction():
         _lock(connection, number, proposal_id)
         analysis_id, request_input, _ = analysis_flow.begin(
             connection, number, session.user.id, first=False, history='재분석 요청')
+        consume(connection, ip, 'analysis')
         _close(connection, proposal_id, 'confirmed', session.user.login_id)
     background.add_task(execute_analysis, analysis_id, request_input, runner)
     response.status_code = 202

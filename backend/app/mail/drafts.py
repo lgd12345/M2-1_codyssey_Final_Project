@@ -10,6 +10,7 @@ from typing import Any
 from psycopg.rows import dict_row
 
 from app.auth.service import AuthError
+from app.mail import controlled
 from app.mail.smtp import build_message
 from app.service_requests.analysis import add_history
 
@@ -29,6 +30,21 @@ class DraftNotFound(AuthError):
 class DraftNotSendable(AuthError):
     status_code, code = 409, 'MAIL_DRAFT_STATE'
     message = '이미 보냈거나 취소된 메일입니다.'
+
+
+class MailPathMismatch(AuthError):
+    status_code, code = 409, 'MAIL_PATH_MISMATCH'
+    message = '이 초안의 작성 방식에 맞는 발송 버튼을 사용해 주세요.'
+
+
+class MailReviewStale(AuthError):
+    status_code, code = 409, 'MAIL_REVIEW_STALE'
+    message = '요청 정보, 수신 설정 또는 발송 정책이 바뀌었습니다. 이 초안을 취소하고 확인 요청을 다시 작성해 주세요.'
+
+
+class MailRequestClosed(AuthError):
+    status_code, code = 409, 'MAIL_REQUEST_CLOSED'
+    message = '종결된 요청의 확인 메일은 보낼 수 없습니다.'
 
 
 class NoRecipient(AuthError):
@@ -96,7 +112,33 @@ def create(connection, number: int, department_key: str, subject: str, body: str
         (number, department_key, subject, body, author_id)).fetchone()[0]
 
 
-def claim(connection, number: int, draft_id: int, edited: dict[str, str | None]) -> dict[str, Any]:
+def confirmation_context(cursor, number: int, department_key: str, kind: controlled.Kind):
+    request = cursor.execute('''SELECT id, status, equipment_id, equipment_snapshot, serial_number, nc_series, alarm_numbers
+                                FROM service_request WHERE id=%s FOR SHARE''', (number,)).fetchone()
+    if request is None:
+        from app.service_requests.routes import RequestNotFound
+        raise RequestNotFound()
+    if request['status'] == '종결':
+        raise MailRequestClosed()
+    department = cursor.execute('SELECT name, recipients, active FROM service_department WHERE key=%s FOR SHARE',
+                                (department_key,)).fetchone()
+    if not department or not department['active'] or not department['recipients']:
+        raise NoRecipient()
+    subject, body = clean(*controlled.render(number, kind))
+    token = controlled.basis(kind, request, department_key, list(department['recipients']))
+    return subject, body, token, department
+
+
+def create_confirmation(connection, number: int, department_key: str, kind: controlled.Kind, author_id) -> int:
+    with connection.cursor(row_factory=dict_row) as cursor:
+        subject, body, token, _ = confirmation_context(cursor, number, department_key, kind)
+        return cursor.execute('''INSERT INTO service_mail_draft
+                                 (request_id,department_key,subject,body,created_by,verification_kind,verification_basis)
+                                 VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id''',
+                              (number, department_key, subject, body, author_id, kind, token)).fetchone()['id']
+
+
+def claim(connection, number: int, draft_id: int, edited: dict[str, str | None], *, confirmation: bool = False) -> dict[str, Any]:
     """Draft or failed -> sending, in one transaction. Applies the operator's edits from the card."""
     with connection.cursor(row_factory=dict_row) as cursor:
         row = cursor.execute('SELECT * FROM service_mail_draft WHERE id=%s AND request_id=%s FOR UPDATE',
@@ -105,13 +147,23 @@ def claim(connection, number: int, draft_id: int, edited: dict[str, str | None])
             raise DraftNotFound()
         if row['status'] not in ('draft', 'failed'):
             raise DraftNotSendable()
-        subject, body = clean(edited.get('subject') or row['subject'], edited.get('body') or row['body'])
-        dept = cursor.execute('SELECT name, recipients, active FROM service_department WHERE key=%s',
-                              (row['department_key'],)).fetchone()
-        if not dept['active'] or not dept['recipients']:
-            raise NoRecipient()
-        cursor.execute("UPDATE service_mail_draft SET status='sending', subject=%s, body=%s WHERE id=%s",
-                       (subject, body, draft_id))
+        kind = row['verification_kind']
+        if bool(kind) != confirmation or (confirmation and edited):
+            raise MailPathMismatch()
+        if confirmation:
+            subject, body, token, dept = confirmation_context(cursor, number, row['department_key'], kind)
+            if token != row['verification_basis'] or (subject, body) != (row['subject'], row['body']):
+                raise MailReviewStale()
+            cursor.execute("UPDATE service_mail_draft SET status='sending', confirmation_attempt=confirmation_attempt+1 WHERE id=%s",
+                           (draft_id,))
+        else:
+            subject, body = clean(edited.get('subject') or row['subject'], edited.get('body') or row['body'])
+            dept = cursor.execute('SELECT name, recipients, active FROM service_department WHERE key=%s',
+                                  (row['department_key'],)).fetchone()
+            if not dept['active'] or not dept['recipients']:
+                raise NoRecipient()
+            cursor.execute("UPDATE service_mail_draft SET status='sending', subject=%s, body=%s WHERE id=%s",
+                           (subject, body, draft_id))
     return {'subject': subject, 'body': body, 'recipients': list(dept['recipients']), 'name': dept['name']}
 
 

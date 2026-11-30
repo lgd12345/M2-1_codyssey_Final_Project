@@ -17,4 +17,4 @@ COPY --from=frontend-build /frontend/dist ./static
 ENV STATIC_DIR=/app/static \
     APP_COOKIE_SECURE=1
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]

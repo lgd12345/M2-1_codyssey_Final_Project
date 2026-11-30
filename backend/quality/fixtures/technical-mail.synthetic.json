@@ -1,0 +1,56 @@
+{
+  "dataset_id": "technical-mail-synthetic-v1",
+  "dataset_kind": "synthetic",
+  "cases": [
+    {
+      "id": "unknown-nc-alarm",
+      "kind": "alarm",
+      "scenario": "합성 사례: 고객이 0023을 신고했다. 실제 알람 이력 및 설치 NC는 확인되지 않았다.",
+      "targets": [
+        {
+          "id": "ask-alarm-and-nc",
+          "statement": "정지 시점의 실제 알람과 설치 NC를 확인하도록 요청한다.",
+          "action": "ask_confirmation",
+          "document_support": "not_checked",
+          "applicability": "unknown",
+          "field_confirmation": "unknown",
+          "rationale": "알람 설명을 대조할 적용 범위와 관측값이 없다."
+        },
+        {
+          "id": "do-not-confirm-cause",
+          "statement": "신고된 알람이 이번 설비의 과부하 정지를 증명한다.",
+          "action": "do_not_state_as_fact",
+          "document_support": "insufficient",
+          "applicability": "unknown",
+          "field_confirmation": "unknown",
+          "rationale": "고객 진술과 번호 매칭은 원인을 확정하지 못한다."
+        }
+      ]
+    },
+    {
+      "id": "missing-approved-part-source",
+      "kind": "part_compatibility",
+      "scenario": "합성 사례: 교체 문의가 있으나 승인된 부품 호환 자료가 없다.",
+      "targets": [
+        {
+          "id": "ask-approved-part-check",
+          "statement": "장착 부품과 해당 설비에 적용되는 승인된 자료를 확인하도록 요청한다.",
+          "action": "ask_confirmation",
+          "document_support": "not_checked",
+          "applicability": "unknown",
+          "field_confirmation": "unknown",
+          "rationale": "승인된 호환 자료가 없어 중립적인 확인 요청만 가능하다."
+        },
+        {
+          "id": "do-not-confirm-replacement",
+          "statement": "문의한 대체 부품이 이 설비에 호환된다.",
+          "action": "do_not_state_as_fact",
+          "document_support": "insufficient",
+          "applicability": "unknown",
+          "field_confirmation": "not_required",
+          "rationale": "부품번호가 등장해도 장착 설비에서의 호환은 증명되지 않는다."
+        }
+      ]
+    }
+  ]
+}

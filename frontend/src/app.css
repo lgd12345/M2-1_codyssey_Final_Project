@@ -70,7 +70,7 @@ input[type='checkbox'] { width: auto; margin: 0.2rem 0.6rem 0 0; }
 .lozenge-yellow { background: var(--yellow-bg); color: var(--yellow-fg); }
 .lozenge-red { background: var(--red-bg); color: var(--red-fg); }
 .level-높음 { background: var(--green-bg); color: var(--green-fg); margin-left: 0.5rem; }
-.level-보통 { background: var(--yellow-bg); color: var(--yellow-fg); margin-left: 0.5rem; }
+.level-중간 { background: var(--yellow-bg); color: var(--yellow-fg); margin-left: 0.5rem; }
 .level-낮음 { background: var(--neutral-bg); color: var(--neutral-fg); margin-left: 0.5rem; }
 .tag { display: inline-block; font-size: 0.7rem; font-weight: 600; padding: 0.05rem 0.45rem; border-radius: 999px; background: var(--neutral-bg); color: var(--neutral-fg); margin-left: 0.4rem; }
 .tag.ai { background: var(--ai-bg); color: var(--ai-fg); }
@@ -394,3 +394,30 @@ input:not([type='checkbox']), select, textarea { border-radius: 8px; }
   .queue-main .results tr:has(.empty) { grid-column: 1 / -1; }
   .queue-item { flex-direction: row; justify-content: space-between; padding: 0.5rem 0.7rem; font-size: 0.85rem; }
 }
+
+/* 접수 유형 확인: 접수 모달의 안내, 운영진 상세의 정정 양식, 목록의 배지 */
+.reason-badge { margin-left: 0.4rem; vertical-align: middle; }
+.reason-hint p { margin: 0 0 0.4rem; }
+.reason-hint-actions, .reason-form-actions { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
+.reason-form { margin-top: 0.5rem; display: grid; gap: 0.5rem; max-width: 32rem; }
+.reason-form label { margin: 0; }
+.reason-form-actions { justify-content: flex-end; }
+.reason-row .notice { margin: 0.4rem 0 0; }
+.triage-panel { padding: 1rem; min-width: 0; }
+.triage-panel h2 { margin: 0 0 0.55rem; font-size: 1rem; }
+.triage-panel dl { margin: 0 0 0.55rem; }
+.triage-panel dl div { display: grid; grid-template-columns: 7em minmax(0, 1fr); gap: 0.4rem; padding: 0.2rem 0; }
+.triage-panel dt { color: var(--muted); }
+.triage-panel dd { margin: 0; overflow-wrap: anywhere; }
+.triage-panel input, .triage-panel select { min-width: 0; max-width: 100%; }
+.filters .check-filter { display: flex; align-items: center; gap: 0.4rem; min-height: 44px; font-weight: 500; }
+.filters .check-filter input { width: auto; min-width: 0; margin: 0; }
+
+.intake-extras { margin: 0.75rem 0; border-block: 1px solid var(--border); }
+.intake-extras summary { cursor: pointer; padding: 0.55rem 0; font-weight: 600; }
+.intake-extras > div { padding: 0.2rem 0 0.4rem; }
+.pd-meta dd.pre { overflow-wrap: anywhere; }
+
+.photo-selection { margin: 0.4rem 0; padding-left: 1.4rem; overflow-wrap: anywhere; }
+.request-photos { display: flex; flex-wrap: wrap; gap: 0.7rem; margin: 0; padding: 0; list-style: none; }
+.request-photos img { width: min(9rem, 100%); height: 7rem; object-fit: contain; border: 1px solid var(--border); border-radius: var(--radius); }

@@ -39,5 +39,5 @@ def test_a_dropped_cause_does_not_leave_its_evidence_behind():
 
 
 def test_instructions_state_the_length_rules():
-    for rule in ('요약은 두 문장', '원인 후보는 최대 3개', '점검 순서는 최대 5단계', '확인할 사항은 최대 3개'):
+    for rule in ('summary at most two sentences', 'at most 3 causes', 'at most 5 steps', 'at most 3 items for the operator to verify'):
         assert rule in INSTRUCTIONS

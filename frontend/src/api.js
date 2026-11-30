@@ -9,13 +9,14 @@ export class ApiError extends Error {
   constructor(message, status, code) { super(message); this.status = status; this.code = code }
 }
 
-export async function call(path, { method = 'GET', body, csrf } = {}) {
+export async function call(path, { method = 'GET', body, csrf, blob, mediaType, prefix = '/api/v1', credentials = 'same-origin' } = {}) {
   const headers = {}
-  if (body) headers['Content-Type'] = 'application/json'
+  if (blob) headers['Content-Type'] = mediaType
+  else if (body) headers['Content-Type'] = 'application/json'
   if (csrf && method !== 'GET') headers['X-CSRF-Token'] = csrf
   let response
   try {
-    response = await fetch(`/api/v1${path}`, { method, headers, credentials: 'same-origin', cache: 'no-store', body: body ? JSON.stringify(body) : undefined })
+    response = await fetch(`${prefix}${path}`, { method, headers, credentials, cache: 'no-store', body: blob ?? (body ? JSON.stringify(body) : undefined) })
   } catch { throw new ApiError('서버에 연결하지 못했습니다.') }
   if (response.status === 204) return null
   const data = await response.json().catch(() => null)

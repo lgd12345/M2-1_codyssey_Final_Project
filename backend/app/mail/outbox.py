@@ -21,7 +21,7 @@ BATCH = 20
 STUCK_AFTER = '10 minutes'
 
 
-def _address(login_id: str) -> str | None:
+def notification_address(login_id: str) -> str | None:
     try:
         return validate_email(login_id, check_deliverability=False, allow_smtputf8=False).ascii_email
     except EmailNotValidError:
@@ -34,7 +34,7 @@ def enqueue(connection, number: int, kind: str) -> None:
                              (number,)).fetchone()
     if row is None:
         return
-    address = _address(row[0])
+    address = notification_address(row[0])
     connection.execute(
         """INSERT INTO service_mail(request_id,kind,recipient,status,error_code) VALUES (%s,%s,%s,%s,%s)
            ON CONFLICT (request_id,kind) DO NOTHING""",

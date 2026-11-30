@@ -78,7 +78,7 @@ def test_the_agent_tool_drafts_but_has_no_way_to_send(env):
     use_model(Script(answer_after_tool('draft_department_mail', GOOD, '초안을 만들었습니다. 카드에서 보내기를 눌러 주세요.')))
     response = send(clients, identity)
     out = next(e for e in events(response) if isinstance(e, dict) and e['type'] == 'tool-output-available')['output']
-    assert out['status'] == 'draft' and out['draft_id'] and '발송되지 않았습니다' in out['note']
+    assert out['status'] == 'draft' and out['draft_id'] and 'nothing was sent' in out['note']
     assert [d[2] for d in drafts(identity)] == ['draft'] and mail.messages == []
 
 
@@ -101,6 +101,36 @@ def test_a_deactivated_or_addressless_department_cannot_be_drafted_for(env):
         db.execute("UPDATE service_department SET recipients='{}' WHERE key='parts'")
     assert make(clients, identity, department_key='sales').status_code == 422
     assert make(clients, identity, department_key='parts').status_code == 422
+
+
+def test_customer_progress_shows_only_sent_departments_and_the_public_reply_date(env):
+    clients, identity, recorded_mail = env
+    staff, customer = clients['staff'], clients['alice']
+    url = f'{BASE}/{identity}'
+    def progress():
+        return customer.get(url).json()['customerProgress']
+
+    assert progress() == {'departments': [], 'expectedReplyDate': None, 'notifications': 'no_address'}
+    assert staff.patch(f'{url}/triage', json={'due_at': '2027-04-03', 'urgency': '높음'}).status_code == 200
+    first = make(clients, identity).json()['id']
+    failed = make(clients, identity, department_key='quality').json()['id']
+    make(clients, identity, department_key='parts')  # not sent
+    assert progress()['departments'] == []
+    recorded_mail.error = RuntimeError('not delivered')
+    assert staff.post(f'{url}/mail-drafts/{failed}/send', json={}).status_code >= 400
+    assert progress()['departments'] == []
+    recorded_mail.error = None
+    assert staff.post(f'{url}/mail-drafts/{first}/send', json={}).status_code == 200
+    repeated = make(clients, identity).json()['id']
+    assert staff.post(f'{url}/mail-drafts/{repeated}/send', json={}).status_code == 200
+    detail = customer.get(url).json()
+    assert detail['customerProgress'] == {'departments': ['서비스'], 'expectedReplyDate': '2027-04-03', 'notifications': 'no_address'}
+    assert {'triage', 'mail', 'mailDrafts', 'departments', 'analysis'}.isdisjoint(detail)
+    assert GOOD['body'] not in str(detail) and DEV not in str(detail)
+    assert 'customerProgress' not in staff.get(url).json()
+    assert clients['bob'].get(url).status_code == 404
+    assert staff.post(f'{url}/resolution', json={'note': '완료'}).status_code == 200
+    assert progress()['expectedReplyDate'] is None and progress()['departments'] == ['서비스']
 
 
 # ---------- sending ----------

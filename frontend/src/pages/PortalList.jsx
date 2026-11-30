@@ -13,7 +13,7 @@ const COLUMNS = [
 
 // TRUMPF "My service cases": 안내문, 새 요청 버튼, 기간(From/To), 상태·기계·접수자·유형 필터, 적용된 필터,
 // 결과 표(열 제목으로 정렬, 행 오른쪽 화살표로 상세). 고객에게는 내부 상태 대신 진행 단계만 보여 준다.
-export function PortalList({ cases, company, onCreate, equipment, modalOpen }) {
+export function PortalList({ cases, company, onCreate, onUploadPhoto, onCheckReason, equipment, modalOpen, related }) {
   const [filters, setFilters] = useState({ status: '', machine: '', creator: '', type: '', from: '', to: '' })
   const [sort, setSort] = useState({ key: 'createdAt', dir: 'desc' })
   const set = (key) => (e) => setFilters({ ...filters, [key]: e.target.value })
@@ -80,7 +80,7 @@ export function PortalList({ cases, company, onCreate, equipment, modalOpen }) {
         <p className="table-foot muted small">총 {shown.length}건</p>
       </div>
 
-      {modalOpen && <NewCaseModal onCreate={onCreate} equipment={equipment} />}
+      {modalOpen && <NewCaseModal key={related ?? 'new'} onCreate={onCreate} onUploadPhoto={onUploadPhoto} onCheckReason={onCheckReason} equipment={equipment} related={related} />}
     </section>
   )
 }

@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 
 // Every screen and control of the product through the real browser, API, authorization and PostgreSQL.
 // Only the model call is a controlled server-side double (backend/tests/e2e_app.py); no real LLM is used.
-// Attachments are not part of the product: the intake form must not offer them.
+// Optional photo upload is covered in service-requests.spec.js.
 
 const API = '/api/v1/service-requests'
 const PAGE_BUDGET = 15000
@@ -230,7 +230,7 @@ test('intake form: reason, model and message submit directly with the logged-in 
   for (const label of ['이름 *', '전화번호 *', '이메일', '오류 번호 1']) {
     await expect(dialog.getByLabel(label, { exact: true })).toHaveCount(0)
   }
-  await expect(dialog.locator('input[type="file"]')).toHaveCount(0)
+  await expect(dialog.getByLabel('사진 첨부')).toBeHidden()  // log the request without opening optional fields
   await expect(dialog.getByRole('button', { name: '계속', exact: true })).toHaveCount(0)
   const send = dialog.getByRole('button', { name: '전송', exact: true })
   await expect(send).toBeDisabled()
@@ -526,6 +526,9 @@ test('operator detail: analysis timeline, evidence, original pages and reanalysi
   await expect(page.getByRole('heading', { name: '원인 후보' })).toBeVisible()
   await expect(page.getByText('ATC 암 구동 불량', { exact: true })).toBeVisible()
   await expect(page.getByText('가능성 높음', { exact: true })).toBeVisible()
+  await expect(page.getByText('기존 분석은 당시 등급을 표시합니다.', { exact: false })).toBeVisible()
+  await page.getByText('가능성 등급 기준', { exact: true }).click()
+  await expect(page.getByText('고장 확률이 아니라 인용한 근거의 적용 강도입니다.', { exact: false })).toBeVisible()
   await expect(page.getByText('출처: E2E 매뉴얼 p.45 · FSR-00001 · VMCT-05')).toBeVisible()
   await expect(page.getByText('알람 이력 확인', { exact: true })).toHaveCount(0)
   await expect(page.getByText('ATC 암 모터', { exact: true })).toHaveCount(0)
@@ -535,6 +538,7 @@ test('operator detail: analysis timeline, evidence, original pages and reanalysi
   await page.getByText('과거 사례 1건 (보기)', { exact: true }).click()
   const fsr = page.getByRole('button', { name: /FSR-00001/ })
   await expect(fsr).toHaveAttribute('aria-expanded', 'false')
+  await expect(fsr.getByText('기종 일치 미확인', { exact: true })).toBeVisible()
   await fsr.click()
   await expect(fsr).toHaveAttribute('aria-expanded', 'true')
   await expect(page.getByText('공구 교환 중 정지', { exact: true })).toBeVisible()
@@ -543,7 +547,10 @@ test('operator detail: analysis timeline, evidence, original pages and reanalysi
   await expect(page.getByText('공구 교환 중 정지', { exact: true })).toHaveCount(0)
   // Manuals fold open too.
   await page.getByText('관련 문서 1건 (보기)', { exact: true }).click()
-  await page.getByRole('button', { name: /E2E 매뉴얼/ }).click()
+  const manual = page.getByRole('button', { name: /E2E 매뉴얼/ })
+  await expect(manual.getByText('NC 미표기', { exact: true })).toBeVisible()
+  await expect(manual.getByText('개정판 미표기', { exact: true })).toBeVisible()
+  await manual.click()
   await expect(page.getByText('ATC 구동부 점검 절차', { exact: true })).toBeVisible()
   await expect(page.getByText('적용 시 주의: 변환 텍스트입니다.', { exact: false })).toBeVisible()
   // The original page of a manual citation opens as an image; a refused or missing page is explained.
@@ -575,12 +582,12 @@ test('operator detail: analysis timeline, evidence, original pages and reanalysi
   await expect(history.getByRole('tab')).toHaveCount(0)
   for (const name of ['내부 메모 추가', '고객에게 답변', '내부 메모로 복사']) await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
 
-  // The old review controls are gone: no department selection or drafts, approval, decline, assignee or status menu.
+  // The old review controls are gone. Assignee now exists only as an independent triage field.
   for (const name of ['승인', '반려', '나에게 지정']) await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
   await expect(page.getByRole('checkbox')).toHaveCount(0)
   await expect(page.getByText('연결 업무', { exact: true })).toHaveCount(0)
   await expect(page.getByText('대상 부서', { exact: true })).toHaveCount(0)
-  await expect(page.getByText('담당자', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: '처리 정보', exact: true }).getByText('담당자', { exact: true })).toBeVisible()
   await expect(statusBadge(page, '처리 중')).toBeVisible()
   expect((await serverItem(page, id)).status).toBe('처리 중')
   expect(customer.errors.concat(staff.errors)).toEqual([])
@@ -599,6 +606,24 @@ test('closing: customer receives the result but never manuals or original pages'
   await customer.page.goto(`/#/portal/${id}`)
   await expect(customer.page.getByRole('tab', { name: '기술 가이드', exact: true })).toHaveCount(0)
   await expect(customer.page.getByText('E2E 매뉴얼', { exact: true })).toHaveCount(0)
+
+  await expect(customer.page.getByText('요청을 접수한 계정에 이메일 주소가 없어', { exact: false })).toBeVisible()
+  const department = customer.page.locator('dl > div').filter({ has: customer.page.getByText('담당부서', { exact: true }) })
+  const due = customer.page.locator('dl > div').filter({ has: customer.page.getByText('예상 회신일', { exact: true }) })
+  await expect(department).toContainText('아직 안내되지 않음')
+  await expect(due).toContainText('아직 안내되지 않음')
+  const triage = page.getByRole('region', { name: '처리 정보', exact: true })
+  await triage.getByRole('button', { name: '처리 정보 수정' }).click()
+  await triage.getByLabel('처리기한', { exact: true }).fill('2027-04-03')
+  await triage.getByRole('button', { name: '처리 정보 저장' }).click()
+  await expect(triage.getByText('2027-04-03')).toBeVisible()
+  const activities = page.getByRole('list', { name: '권장 활동' })
+  await activities.getByRole('button', { name: '메일 작성', exact: true }).click()
+  await activities.getByRole('button', { name: '보내기', exact: true }).click()
+  await expect(page.getByRole('region', { name: '서비스 메일', exact: true }).getByText('발송됨', { exact: true })).toBeVisible()
+  await customer.page.reload()
+  await expect(department.getByText('서비스', { exact: true })).toBeVisible()
+  await expect(due.getByText('2027-04-03', { exact: true })).toBeVisible()
 
   // The operator writes the result once; closing is the operator's own button.
   await page.getByLabel('처리 결과 (고객에게 보입니다)', { exact: true }).fill('ATC 구동부를 점검하고 정상 동작을 확인했습니다.')
@@ -620,7 +645,24 @@ test('closing: customer receives the result but never manuals or original pages'
     expect((await customer.page.request.get(`/api/v1/service-requests/${id}/evidence/${evidence}/page`)).status()).toBe(403)
   }
   const seen = JSON.stringify(await serverItem(customer.page, id))
-  for (const secret of ['guides', 'E2E 매뉴얼', 'ATC 구동부 점검 절차', 'E2E 통제된 분석 응답', '부품 수배']) expect(seen).not.toContain(secret)
+  for (const secret of ['guides', 'E2E 매뉴얼', 'ATC 구동부 점검 절차', 'E2E 통제된 분석 응답', '부품 수배', 'mailDrafts']) expect(seen).not.toContain(secret)
+  await expect(due).toHaveCount(0)
+  const complete = customer.page.getByRole('region', { name: '완료 및 후속 문의' })
+  await expect(complete.getByRole('link', { name: '고객센터' })).toHaveAttribute('href', '#/support')
+  await complete.getByRole('link', { name: '관련 요청으로 새 문의 접수' }).click()
+  await expect(customer.page).toHaveURL(/#\/portal\/new\?related=CLM-\d+$/)
+  const message = customer.page.getByLabel('메시지 *', { exact: true })
+  await expect(message).toHaveValue('관련 요청: ' + id + '\n\n')
+  await customer.page.getByRole('combobox', { name: '접수 사유 *', exact: true }).selectOption('공구 교환 이상')
+  await chooseMachine(customer.page)
+  const submit = customer.page.getByRole('button', { name: '전송', exact: true })
+  await expect(submit).toBeDisabled()
+  await message.fill((await message.inputValue()) + '점검 후 다시 확인할 사항이 있습니다.')
+  const response = customer.page.waitForResponse(result => result.url().endsWith(API) && result.request().method() === 'POST')
+  await submit.click()
+  const followUp = await (await response).json()
+  expect(followUp.id).not.toBe(id)
+  expect(followUp.intake.symptom).toContain('관련 요청: ' + id)
   expect(customer.errors.concat(staff.errors)).toEqual([])
   await closeAll(customer, staff)
 })

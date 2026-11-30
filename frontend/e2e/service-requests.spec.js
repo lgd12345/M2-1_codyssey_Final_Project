@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { noisyPng } from './photo-fixture.js'
 
 async function login(page, loginId) {
   await page.goto('/#/login')
@@ -35,7 +36,7 @@ test('real intake persists, is shared with company/staff and isolated from other
   await expect(picker).toHaveValue('F400')
   await expect(page.getByRole('listbox', { name: '기종 목록', exact: true })).toHaveCount(0)
   await page.getByLabel('메시지 *', { exact: true }).fill('ATC 동작 중 정지합니다. 실제 접수 E2E 확인.')
-  await expect(page.locator('input[type=file]')).toHaveCount(0)  // attachments are not offered
+  await expect(page.getByLabel('사진 첨부')).toBeHidden()  // attachments do not complicate minimal intake
   await page.context().setOffline(true)
   await page.getByRole('button', { name: '전송', exact: true }).click()
   await expect(page.getByRole('alert')).toHaveText('서버에 연결하지 못했습니다.')
@@ -129,4 +130,194 @@ test('real intake persists, is shared with company/staff and isolated from other
   await expect(unassigned.getByRole('button', { name: '전송', exact: true })).toBeDisabled()
   await unassignedContext.close()
   expect(errors).toEqual([])
+})
+
+test('an intake mismatch warns without blocking and staff can correct the saved type', async ({ browser, page }) => {
+  await login(page, process.env.E2E_CUSTOMER)
+  await expect(page).toHaveURL(/#\/portal$/)
+  await page.getByRole('link', { name: '새 서비스 요청', exact: true }).click()
+  const type = page.getByRole('combobox', { name: '접수 사유 *', exact: true })
+  await type.selectOption('공구 교환 이상')
+  await page.getByRole('button', { name: '기종 목록', exact: true }).click()
+  await page.getByRole('listbox', { name: '기종 목록', exact: true }).getByRole('option', { name: 'F400', exact: true }).click()
+  await page.getByLabel('메시지 *', { exact: true }).fill('주축 회전시 1000rpm 이상에서 이음 발생')
+  const hint = page.locator('.reason-hint')
+  await expect(hint).toContainText('스핀들 이상')
+  await hint.getByRole('button', { name: /스핀들 이상.*변경/ }).click()
+  await expect(type).toHaveValue('스핀들 이상')
+  await expect(hint).toHaveCount(0)
+  await type.selectOption('공구 교환 이상')
+  await hint.getByRole('button', { name: '그대로 접수', exact: true }).click()
+  await expect(type).toHaveValue('공구 교환 이상')
+  const response = page.waitForResponse(result => result.url().endsWith('/api/v1/service-requests') && result.request().method() === 'POST')
+  await page.getByRole('button', { name: '전송', exact: true }).click()
+  const created = await (await response).json()
+  expect(created.id).toMatch(/^CLM-\d+$/)
+  await expect(page).toHaveURL(new RegExp(`#/portal/${created.id}$`))
+
+  const staffContext = await browser.newContext()
+  try {
+    const staff = await staffContext.newPage()
+    await login(staff, process.env.E2E_STAFF)
+    const row = staff.getByRole('row').filter({ has: staff.getByRole('link', { name: created.id, exact: true }) })
+    await expect(row).toContainText('유형 확인 필요')
+    await staff.getByRole('checkbox', { name: /유형 확인 필요만/ }).check()
+    await expect(row).toBeVisible()
+    await row.getByRole('link', { name: created.id, exact: true }).click()
+    await staff.getByRole('button', { name: /스핀들 이상.*정정/ }).click()
+    await staff.getByLabel('정정 사유 (내부 기록)', { exact: true }).fill('스핀들 증상 확인')
+    await staff.getByRole('button', { name: '유형 정정', exact: true }).click()
+    await expect(staff.getByText('정정됨 (원래: 공구 교환 이상)', { exact: true })).toBeVisible()
+    await staff.reload()
+    await expect(staff.getByText('정정됨 (원래: 공구 교환 이상)', { exact: true })).toBeVisible()
+    await expect(staff.getByText('유형 확인 필요', { exact: true })).toHaveCount(0)
+  } finally {
+    await staffContext.close()
+  }
+  const customerView = await (await page.request.get(`/api/v1/service-requests/${created.id}`)).json()
+  expect(customerView.intake.type).toBe('스핀들 이상')
+  expect(customerView).not.toHaveProperty('reasonReview')
+  expect(JSON.stringify(customerView.history)).not.toContain('스핀들 증상 확인')
+})
+
+test('operator triage is saved and visible in the queue but not in the customer response', async ({ browser, page }) => {
+  await login(page, process.env.E2E_CUSTOMER)
+  await expect(page).toHaveURL(/#\/portal$/)
+  await page.getByRole('link', { name: '새 서비스 요청', exact: true }).click()
+  await page.getByRole('combobox', { name: '접수 사유 *', exact: true }).selectOption('공구 교환 이상')
+  await page.getByRole('button', { name: '기종 목록', exact: true }).click()
+  await page.getByRole('listbox', { name: '기종 목록', exact: true }).getByRole('option', { name: 'F400', exact: true }).click()
+  await page.getByLabel('메시지 *', { exact: true }).fill('ATC 매거진이 공구 교환 중 멈췄습니다.')
+  const response = page.waitForResponse(result => result.url().endsWith('/api/v1/service-requests') && result.request().method() === 'POST')
+  await page.getByRole('button', { name: '전송', exact: true }).click()
+  const created = await (await response).json()
+  const staffContext = await browser.newContext()
+  try {
+    const staff = await staffContext.newPage()
+    await login(staff, process.env.E2E_STAFF)
+    await staff.getByRole('link', { name: created.id, exact: true }).click()
+    const triage = staff.getByRole('region', { name: '처리 정보', exact: true })
+    await triage.getByRole('button', { name: '처리 정보 수정' }).click()
+    await triage.getByLabel('긴급도').selectOption('높음')
+    await triage.getByLabel('설비 가동 중단').selectOption('false')
+    await triage.getByLabel('담당자').selectOption({ label: process.env.E2E_STAFF })
+    await triage.getByLabel('처리기한').fill('2027-02-28')
+    await triage.getByRole('button', { name: '처리 정보 저장' }).click()
+    await expect(triage.getByText('2027-02-28')).toBeVisible()
+    await staff.reload()
+    await expect(triage.getByText('중단 아님')).toBeVisible()
+    await staff.goto('/#/cases')
+    const row = staff.getByRole('row').filter({ has: staff.getByRole('link', { name: created.id, exact: true }) })
+    await expect(row).toContainText('높음')
+    await expect(row).toContainText('중단 아님')
+    await expect(row).toContainText(process.env.E2E_STAFF)
+    await expect(row).toContainText('2027-02-28')
+    await staff.getByLabel('설비 가동 중단').selectOption('중단')
+    await expect(row).toHaveCount(0)
+    await staff.getByLabel('설비 가동 중단').selectOption('중단 아님')
+    await staff.getByRole('combobox', { name: '정렬', exact: true }).selectOption('due')
+    await expect(row).toBeVisible()
+  } finally {
+    await staffContext.close()
+  }
+  const customer = await (await page.request.get('/api/v1/service-requests/' + created.id)).json()
+  expect(customer).not.toHaveProperty('triage')
+  expect(JSON.stringify(customer.history)).not.toContain('처리 정보 변경')
+})
+
+test('optional equipment and symptom details can be expanded, filed and viewed by both roles', async ({ browser, page }) => {
+  await login(page, process.env.E2E_CUSTOMER)
+  await expect(page).toHaveURL(/#\/portal$/)
+  await page.getByRole('link', { name: '새 서비스 요청', exact: true }).click()
+  const optional = page.getByText('장비·증상 추가 정보 (선택)', { exact: true })
+  await expect(page.getByLabel('제조번호')).toBeHidden()
+  await page.getByRole('combobox', { name: '접수 사유 *', exact: true }).selectOption('공구 교환 이상')
+  await page.getByRole('button', { name: '기종 목록', exact: true }).click()
+  await page.getByRole('listbox', { name: '기종 목록', exact: true }).getByRole('option', { name: 'F400', exact: true }).click()
+  await page.getByLabel('메시지 *', { exact: true }).fill('ATC 매거진이 공구 교환 중 멈췄습니다.')
+  await expect(page.getByRole('button', { name: '전송', exact: true })).toBeEnabled()
+  await optional.click()
+  const fields = ['E2E-SN-007', '기타 NC P42', '0023, SV0401', '예열 후 첫 공구 교환에서만 발생']
+  await page.getByLabel('제조번호').fill(fields[0])
+  await page.getByLabel('NC 시리즈').fill(fields[1])
+  await page.getByLabel('알람번호').fill('0023\nSV0401')
+  await page.getByLabel('발생 조건').fill(fields[3])
+  await optional.click()
+  const response = page.waitForResponse(result => result.url().endsWith('/api/v1/service-requests') && result.request().method() === 'POST')
+  await page.getByRole('button', { name: '전송', exact: true }).click()
+  const created = await (await response).json()
+  expect(created.id).toMatch(/^CLM-\d+$/)
+  await expect(page).toHaveURL(new RegExp(`#/portal/${created.id}$`))
+  await page.reload()
+  for (const field of fields) await expect(page.getByText(field, { exact: true })).toBeVisible()
+
+  const staffContext = await browser.newContext()
+  try {
+    const staff = await staffContext.newPage()
+    await login(staff, process.env.E2E_STAFF)
+    await staff.getByRole('link', { name: created.id, exact: true }).click()
+    for (const field of fields) await expect(staff.getByText(field, { exact: true })).toBeVisible()
+  } finally {
+    await staffContext.close()
+  }
+})
+
+test('large photos are compressed before upload and only the failed photo is retried', async ({ browser, page }) => {
+  const maxBytes = 5 * 1024 * 1024
+  const bulky = noisyPng(1600, 1200)
+  expect(bulky.length).toBeGreaterThan(maxBytes)
+  const uploaded = []
+  let filings = 0
+  await page.route('**/photos/*', async route => {
+    const request = route.request()
+    if (request.method() !== 'PUT') return route.continue()
+    const slot = new URL(request.url()).pathname.split('/').at(-1)
+    uploaded.push({ slot, bytes: request.postDataBuffer().length, type: request.headers()['content-type'] })
+    if (slot === '2' && uploaded.filter(photo => photo.slot === slot).length === 1) {
+      return route.fulfill({ status: 503, json: { detail: '테스트: 일시적인 업로드 오류' } })
+    }
+    return route.continue()
+  })
+  page.on('request', request => { if (request.method() === 'POST' && request.url().endsWith('/api/v1/service-requests')) filings += 1 })
+
+  await login(page, process.env.E2E_CUSTOMER)
+  await expect(page).toHaveURL(/#\/portal$/)
+  await page.getByRole('link', { name: '새 서비스 요청', exact: true }).click()
+  await page.getByRole('combobox', { name: '접수 사유 *', exact: true }).selectOption('공구 교환 이상')
+  await page.getByRole('button', { name: '기종 목록', exact: true }).click()
+  await page.getByRole('listbox', { name: '기종 목록', exact: true }).getByRole('option', { name: 'F400', exact: true }).click()
+  await page.getByLabel('메시지 *', { exact: true }).fill('ATC 매거진이 공구 교환 중 멈췄습니다.')
+  await page.getByText('장비·증상 추가 정보 (선택)', { exact: true }).click()
+  await page.getByLabel('사진 첨부').setInputFiles([
+    { name: 'large.png', mimeType: 'image/png', buffer: bulky },
+    { name: 'retry.png', mimeType: 'image/png', buffer: noisyPng(32, 32) },
+  ])
+  await expect(page.getByText('large.png', { exact: true })).toBeVisible()
+  const createdResponse = page.waitForResponse(result => result.url().endsWith('/api/v1/service-requests') && result.request().method() === 'POST')
+  await page.getByRole('button', { name: '전송', exact: true }).click()
+  const created = await (await createdResponse).json()
+  await expect(page.getByRole('alert')).toContainText('사진 1장을 올리지 못했습니다')
+  expect(uploaded.map(photo => photo.slot)).toEqual(['1', '2'])
+  expect(uploaded[0].bytes).toBeLessThanOrEqual(maxBytes)
+  expect(['image/webp', 'image/jpeg']).toContain(uploaded[0].type)
+  await page.getByRole('button', { name: '실패한 사진 다시 올리기' }).click()
+  await expect(page).toHaveURL(new RegExp('#/portal/' + created.id + '$'))
+  expect(filings).toBe(1)
+  expect(uploaded.map(photo => photo.slot)).toEqual(['1', '2', '2'])
+  await expect(page.getByRole('region', { name: '첨부 사진', exact: true })).toHaveCount(0)
+
+  const staffContext = await browser.newContext()
+  try {
+    const staff = await staffContext.newPage()
+    await login(staff, process.env.E2E_STAFF)
+    await staff.getByRole('link', { name: created.id, exact: true }).click()
+    const attachments = staff.getByRole('region', { name: '첨부 사진', exact: true })
+    await expect(attachments.getByRole('img')).toHaveCount(2)
+    await staff.reload()
+    const first = attachments.getByRole('img', { name: '첨부 사진 1', exact: true })
+    await first.scrollIntoViewIfNeeded()
+    await expect.poll(() => first.evaluate(image => image.naturalWidth)).toBeGreaterThan(0)
+  } finally {
+    await staffContext.close()
+  }
 })

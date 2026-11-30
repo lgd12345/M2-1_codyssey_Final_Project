@@ -134,7 +134,7 @@ def test_ai_compose_returns_a_suggestion_that_is_not_saved_or_sent(analysed):
                              'body': 'F400 ATC 정지 건입니다. 현장 점검을 요청드립니다.'}
     assert mail.messages == [] and draft_count(identity) == 0
     context = str(seen[0][1].instructions) + str(seen[0][0])
-    assert 'ATC 교환 중 멈춥니다.' in context and '서비스' in context and '신뢰할 수 없는' in context
+    assert 'ATC 교환 중 멈춥니다.' in context and '서비스' in context and 'untrusted' in context
     assert DEV not in context and '@' not in context  # the model never sees an address
 
 
@@ -178,4 +178,4 @@ def test_ai_compose_needs_csrf_and_a_valid_department(analysed):
 
 
 def test_the_chat_instructions_forbid_markdown_and_require_the_draft_tool():
-    assert '마크다운' in chat.SYSTEM and 'draft_department_mail를 호출' in chat.SYSTEM
+    assert 'markdown' in chat.SYSTEM and 'you must call draft_department_mail' in chat.SYSTEM

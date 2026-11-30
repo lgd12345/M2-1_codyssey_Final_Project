@@ -5,9 +5,10 @@
 //   부서 메일 설정 #/departments (운영진)
 
 const PUBLIC = { home: 'home', support: 'support', login: 'login' }
+const RELATED_ID = /^CLM-\d{3,19}$/
 
 export function parseRoute(hash) {
-  const path = (hash || '').replace(/^#\/?/, '').split('?')[0]
+  const [path, query] = (hash || '').replace(/^#\/?/, '').split('?', 2)
   if (path === '') return { name: 'root' }
   if (PUBLIC[path]) return { name: PUBLIC[path] }
   if (path === 'cases') return { name: 'list' }
@@ -15,7 +16,10 @@ export function parseRoute(hash) {
   const detail = /^cases\/(CLM-\d+)$/.exec(path)
   if (detail) return { name: 'detail', id: detail[1] }
   if (path === 'portal') return { name: 'portal-list' }
-  if (path === 'portal/new') return { name: 'portal-new' }
+  if (path === 'portal/new') {
+    const related = new URLSearchParams(query).get('related')
+    return RELATED_ID.test(related ?? '') ? { name: 'portal-new', related } : { name: 'portal-new' }
+  }
   const portal = /^portal\/(CLM-\d+)$/.exec(path)
   if (portal) return { name: 'portal-detail', id: portal[1] }
   if (path === 'departments') return { name: 'departments' }
@@ -49,3 +53,4 @@ export function redirectFor(route, auth) {
 
 export const caseHref = (id) => `#/cases/${id}`
 export const portalHref = (id) => `#/portal/${id}`
+export const followUpHref = (id) => RELATED_ID.test(id ?? '') ? '#/portal/new?related=' + id : '#/portal/new'

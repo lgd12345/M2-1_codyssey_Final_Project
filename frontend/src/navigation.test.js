@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { HOME, VIEW_OF_ROUTE, caseHref, homeForRole, isStaff, parseRoute, portalHref, redirectFor } from './navigation.js'
+import { HOME, VIEW_OF_ROUTE, caseHref, followUpHref, homeForRole, isStaff, parseRoute, portalHref, redirectFor } from './navigation.js'
 
 test('빈 해시는 root이고 공개 화면은 각각 구분된다', () => {
   assert.deepEqual(parseRoute(''), { name: 'root' })
@@ -33,6 +33,15 @@ test('고객 포털 경로를 구분하고, 받은 업무 화면은 없다', () 
 test('주소 질의는 화면만 구분하고 고객사 소속을 결정하지 않는다', () => {
   assert.deepEqual(parseRoute('#/portal?company=forged'), { name: 'portal-list' })
   assert.deepEqual(parseRoute('#/cases/CLM-1000'), { name: 'detail', id: 'CLM-1000' })
+})
+
+test('완료 요청의 후속 문의는 번호를 접수 양식에만 전달한다', () => {
+  const path = followUpHref('CLM-003')
+  assert.equal(path, '#/portal/new?related=CLM-003')
+  assert.deepEqual(parseRoute(path), { name: 'portal-new', related: 'CLM-003' })
+  assert.deepEqual(parseRoute('#/portal/new?related=%3Cscript%3E&company=forged'), { name: 'portal-new' })
+  assert.equal(followUpHref('../cases/CLM-003'), '#/portal/new')
+  assert.equal(redirectFor(parseRoute(path), { authenticated: true, user: { role: 'admin' } }), '#/cases')
 })
 
 test('로그인 후 화면은 역할에 속하고, 계정 역할마다 처음 가는 화면이 있다', () => {

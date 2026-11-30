@@ -29,7 +29,7 @@ async function prepareForm(page, message) {
   await page.getByRole('combobox', { name: '기종 *', exact: true }).fill(model.machine)
   await page.getByRole('listbox', { name: '기종 목록', exact: true }).getByRole('option', { name: model.machine, exact: true }).click()
   await page.getByLabel('메시지 *', { exact: true }).fill(message)
-  await expect(page.locator('input[type=file]')).toHaveCount(0)
+  await expect(page.getByLabel('사진 첨부')).toBeHidden()  // optional details are collapsed by default
 }
 
 async function submit(page) {

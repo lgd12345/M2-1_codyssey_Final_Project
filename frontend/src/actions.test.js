@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { requestFor, customerEvents, evidencePageUrl } from './domain/actions.js'
+import { matchesTriage, orderByTriage, triagePatch, triageValues } from './domain/triage.js'
 
 const item = { id: 'CLM-005' }
 
@@ -8,6 +9,7 @@ test('every screen action maps to a server request with only user-chosen data', 
   const cases = [
     [{ type: 'REANALYZE', id: 'CLM-005' }, 'POST', '/service-requests/CLM-005/reanalysis', undefined, 'accepted'],
     [{ type: 'RESOLVE', id: 'CLM-005', note: '완료 안내' }, 'POST', '/service-requests/CLM-005/resolution', { note: '완료 안내' }, 'item'],
+    [{ type: 'RECLASSIFY', id: 'CLM-005', reason: '스핀들 이상', note: '내용상 스핀들' }, 'POST', '/service-requests/CLM-005/reclassification', { reason: '스핀들 이상', note: '내용상 스핀들' }, 'item'],
   ]
   for (const [action, method, path, body, result] of cases) {
     assert.deepEqual(requestFor(action, item), { method, path, body, result }, action.type)
@@ -17,6 +19,39 @@ test('every screen action maps to a server request with only user-chosen data', 
 test('actor, time, owner and company are never sent by the browser', () => {
   const forged = { type: 'RESOLVE', id: 'CLM-005', note: '결과', by: 'someone', at: '2000-01-01', to: 'x', company: 'y' }
   assert.deepEqual(requestFor(forged, item), { method: 'POST', path: '/service-requests/CLM-005/resolution', body: { note: '결과' }, result: 'item' })
+})
+
+test('a correction names only a known type and a note; the actor and time stay with the server', () => {
+  const forged = { type: 'RECLASSIFY', id: 'CLM-005', reason: '스핀들 이상', note: '확인', by: 'x', at: '2000-01-01', status: '종결' }
+  assert.deepEqual(requestFor(forged, item).body, { reason: '스핀들 이상', note: '확인' })
+  assert.throws(() => requestFor({ type: 'RECLASSIFY', id: 'CLM-005', reason: '없는 유형', note: 'x' }, item), /접수 유형/)
+  assert.throws(() => requestFor({ type: 'RECLASSIFY', id: 'CLM-005', note: 'x' }, item), /접수 유형/)
+  assert.throws(() => requestFor({ type: 'RECLASSIFY', id: '../admin', reason: '스핀들 이상', note: 'x' }, item), /요청 번호/)
+})
+
+test('triage patches send only changed fields, preserving false and explicit null', () => {
+  const before = triageValues({ urgency: '높음', lineDown: true, dueAt: '2027-02-28' })
+  const patch = triagePatch(before, { ...before, line_down: false, due_at: null })
+  assert.deepEqual(patch, { line_down: false, due_at: null })
+  assert.deepEqual(requestFor({ type: 'UPDATE_TRIAGE', id: item.id, patch: { ...patch, status: '종결' } }, item), {
+    method: 'PATCH', path: '/service-requests/CLM-005/triage', body: patch, result: 'item',
+  })
+})
+
+test('triage filters distinguish unset from false and sorts leave unset last', () => {
+  const missing = { id: 'missing' }
+  const moderate = { id: 'moderate', triage: { urgency: '보통', lineDown: false, dueAt: '2027-03-01' } }
+  const urgent = { id: 'urgent', triage: { urgency: '높음', lineDown: true, dueAt: '2027-02-28', assignee: { id: 'admin' } } }
+  const original = [missing, moderate, urgent]
+  assert.deepEqual(orderByTriage(original, 'urgency'), [urgent, moderate, missing])
+  assert.deepEqual(orderByTriage(original, 'due'), [urgent, moderate, missing])
+  assert.deepEqual(orderByTriage(original, 'received'), [missing, moderate, urgent])
+  assert.equal(matchesTriage(moderate.triage, { line: '중단 아님', assignee: 'unset' }), true)
+  assert.equal(matchesTriage(missing.triage, { line: '중단 아님' }), false)
+  assert.equal(matchesTriage(missing.triage, { line: '미확인', urgency: 'unset' }), true)
+  assert.equal(matchesTriage(urgent.triage, { due: '2027-02-28', assignee: 'admin' }), true)
+  assert.equal(matchesTriage(moderate.triage, { due: '2027-02-28' }), false)
+  assert.equal(Boolean(matchesTriage(missing.triage, { due: '2027-02-28' })), false)
 })
 
 test('unknown actions and unsafe identifiers are rejected instead of being sent', () => {

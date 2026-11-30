@@ -1,0 +1,10 @@
+# Embedded in services.demo-app.labels in the deployment's Docker Compose file.
+# Public route deliberately excludes /master even if the private router is absent.
+      - "traefik.http.routers.demo.rule=Host(`demo.morrono.com`) && !(Path(`/master`) || PathPrefix(`/master/`))"
+      - "traefik.http.routers.demo-master.rule=Host(`demo.morrono.com`) && (Path(`/master`) || PathPrefix(`/master/`))"
+      - "traefik.http.routers.demo-master.priority=100"
+      - "traefik.http.routers.demo-master.tls=true"
+      - "traefik.http.routers.demo-master.tls.certresolver=myresolver"
+      - "traefik.http.routers.demo-master.service=demo"
+      - "traefik.http.routers.demo-master.middlewares=demo-master-lan,demo-headers"
+      - "traefik.http.middlewares.demo-master-lan.ipallowlist.sourcerange=192.168.1.0/24"

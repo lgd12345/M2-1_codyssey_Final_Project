@@ -123,6 +123,8 @@ def test_mail_switched_off_changes_nothing_else(mailer):
     app.dependency_overrides[get_mail_sender] = lambda: None
     identity = file_request(mailer)
     assert rows(identity) == []
+    client = mailer[0]
+    assert client.get(f'{BASE}/{identity}').json()['customerProgress']['notifications'] == 'disabled'
 
 
 def test_operators_see_delivery_state_but_customers_do_not(mailer, recorded_mail):
@@ -131,7 +133,10 @@ def test_operators_see_delivery_state_but_customers_do_not(mailer, recorded_mail
     mail = item(clients, 'staff', identity)['mail']
     assert [(entry['kind'], entry['status']) for entry in mail] == [('received', 'sent')]
     assert login not in str(mail)  # state only; the address stays in the outbox
-    assert 'mail' not in client.get(f'{BASE}/{identity}').json()
+    customer = client.get(f'{BASE}/{identity}').json()
+    assert 'mail' not in customer
+    assert customer['customerProgress']['notifications'] == 'enabled'
+    assert login not in str(customer['customerProgress'])
 
 
 def test_pending_rows_are_sent_exactly_once_even_when_two_dispatchers_race(mailer, recorded_mail):

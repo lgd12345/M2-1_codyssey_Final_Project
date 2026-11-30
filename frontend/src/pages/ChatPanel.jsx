@@ -166,10 +166,13 @@ function MailCard({ draft, itemId, csrf, onChanged }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const open = draft.status === 'draft' || draft.status === 'failed'
+  const confirmation = Boolean(draft.confirmationKind)
   async function act(action) {
     setBusy(true); setError('')
     try {
-      await call(mailDraftUrl(itemId, draft.id, action), { method: 'POST', body: action === 'send' ? { subject, body } : {}, csrf })
+      const sendingConfirmation = confirmation && action === 'send'
+      const path = sendingConfirmation ? `/service-requests/${itemId}/confirmation-mail-drafts/${draft.id}/send` : mailDraftUrl(itemId, draft.id, action)
+      await call(path, { method: 'POST', body: action === 'send' && !confirmation ? { subject, body } : {}, csrf })
     } catch (e) { setError(e.message) }
     await onChanged?.()
     setBusy(false)
@@ -178,10 +181,13 @@ function MailCard({ draft, itemId, csrf, onChanged }) {
     <section className="mail-card" aria-label={`${draft.departmentName} 메일`}>
       <h3>{draft.departmentName} 메일 <span className={`lozenge status-${draft.status}`}>{draftStateLabel(draft.status)}</span></h3>
       <p className="mail-to"><strong>받는 사람</strong> {draft.departmentName} · {draft.recipients.join(', ')}</p>
+      <p className="muted small">{confirmation ? '확인 요청 · 편집 불가' : '수동 발송 · 기술 검증 없음'}</p>
       {open ? (
         <>
-          <input aria-label="메일 제목" value={subject} maxLength={150} onChange={(e) => setSubject(e.target.value)} />
-          <textarea aria-label="메일 본문" rows={6} maxLength={4000} value={body} onChange={(e) => setBody(e.target.value)} />
+          {confirmation ? <><p><strong>{draft.subject}</strong></p><p className="chat-text">{draft.body}</p></> : <>
+            <input aria-label="메일 제목" value={subject} maxLength={150} onChange={(e) => setSubject(e.target.value)} />
+            <textarea aria-label="메일 본문" rows={6} maxLength={4000} value={body} onChange={(e) => setBody(e.target.value)} />
+          </>}
           {error && <p className="error" role="alert">{error}</p>}
           <div className="actions">
             <button type="button" className="ghost" disabled={busy} onClick={() => act('cancel')}>취소</button>

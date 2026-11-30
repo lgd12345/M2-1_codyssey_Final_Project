@@ -13,6 +13,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from app.auth.service import AuthError
+from app.service_requests.evidence_basis import evidence_tags
 
 PROCESS_ID = uuid4().hex  # a running row owned by another process was orphaned by a restart
 DEPARTMENT_KEYS = ('service', 'quality', 'parts', 'sales')
@@ -59,6 +60,11 @@ class Evidence(_Model):
     excerpt: str
     note: str
     ref: EvidenceRef | None = None
+    machine: str | None = None
+    crossModel: bool | None = None
+    manualRevision: str | None = None
+    manualNc: str | None = None
+    ncConflict: bool | None = None
 
     @model_validator(mode='after')
     def only_manuals_have_pages(self):
@@ -72,6 +78,7 @@ class Cause(_Model):
     level: Literal['높음', '중간', '낮음']
     detail: str = Field(min_length=1)
     evidence: list[str] = Field(min_length=1)
+    levelBasis: str | None = None
 
 
 class Part(_Model):
@@ -131,9 +138,9 @@ class AnalysisResult(_Model):
 
 def validate_result(raw: Any) -> dict[str, Any]:
     result = AnalysisResult.model_validate(raw).model_dump(mode='json')
-    for evidence in result['evidence']:
-        if evidence['ref'] is None:
-            del evidence['ref']  # absent rather than null: citations without a page look exactly as before
+    for items in (result['evidence'], result['causes']):
+        for index, item in enumerate(items):
+            items[index] = {key: value for key, value in item.items() if value is not None}
     return result
 
 
@@ -188,7 +195,8 @@ def begin(connection, number: int, user_id: UUID, *, first: bool = True,
     recover_orphans(connection)
     with connection.transaction():
         row = connection.execute(
-            'SELECT status,message,reason,alarm_numbers,equipment_snapshot FROM service_request WHERE id=%s FOR UPDATE',
+            '''SELECT status,message,reason,alarm_numbers,equipment_snapshot,nc_series,occurrence_conditions
+               FROM service_request WHERE id=%s FOR UPDATE''',
             (number,)).fetchone()
         if row is None:
             raise AnalysisRequestNotFound()
@@ -208,9 +216,10 @@ def begin(connection, number: int, user_id: UUID, *, first: bool = True,
         if history:
             add_history(connection, number, history)
     snapshot = row[4]
-    # Only diagnostic facts: the customer's contact details are deliberately not sent to a model.
-    return analysis_id, {'message': row[1], 'reason': row[2], 'alarm_numbers': list(row[3]),
-                         'machine': snapshot['machine']}, started
+    # Only diagnostic facts: neither the machine serial nor customer contact details are sent to a model.
+    request = {'message': row[1], 'reason': row[2], 'alarm_numbers': list(row[3]), 'machine': snapshot['machine']}
+    request.update({key: value for key, value in zip(('nc_series', 'occurrence_conditions'), row[5:]) if value})
+    return analysis_id, request, started
 
 
 def finish_success(connection, analysis_id: UUID, result: dict[str, Any]) -> None:
@@ -238,8 +247,18 @@ def finish_failure(connection, analysis_id: UUID, code: str) -> None:
             add_history(connection, row[0], f'분석 실패 · {code}')
 
 
-def analysis_view(result: dict[str, Any]) -> dict[str, Any]:
+def analysis_view(result: dict[str, Any], machine: str | None = None, nc_series: str | None = None) -> dict[str, Any]:
+    evidence = []
+    for entry in result['evidence']:
+        # Historic results recorded the FSR's machine in the source label. Enrich for display without changing the saved grade.
+        source_machine = entry.get('machine')
+        if not source_machine and entry['kind'] == 'fsr':
+            head, found, tail = entry['source'].partition(' · ')
+            if found and head == entry['title'] and head.startswith('FSR-'):
+                source_machine = tail.strip()
+        tags = evidence_tags(entry, source_machine, machine, request_nc=nc_series or '')
+        evidence.append({**tags, **entry})
     return {'summary': result['summary'], 'causes': result['causes'], 'steps': result['steps'],
-            'questions': result['questions'], 'parts': result['parts'], 'evidence': result['evidence'],
+            'questions': result['questions'], 'parts': result['parts'], 'evidence': evidence,
             'caseSearch': result['case_search'], 'status': result['status'],
             'identifierChecks': result.get('identifier_checks', [])}

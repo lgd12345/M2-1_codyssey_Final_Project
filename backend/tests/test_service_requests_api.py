@@ -4,6 +4,7 @@ Run ONLY through scripts/test_isolated.py. Fixtures use synthetic data in its
 fresh disposable database, never in the configured corpus database.
 """
 import os
+from ipaddress import IPv6Address
 from uuid import uuid4
 
 import psycopg
@@ -12,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.llm_budget import client_ip
 from app.auth.service import create_user
 
 DSN = os.getenv('TEST_DATABASE_URL', '')
@@ -28,7 +30,10 @@ def setup(monkeypatch, service_schema):
     monkeypatch.setenv('DATABASE_URL', DSN)
     monkeypatch.delenv('APP_COOKIE_SECURE', raising=False)
     suffix = uuid4().hex[:10]
+    # Workflow tests exercise independent visits. Dedicated quota tests override with fixed IPs.
+    monkeypatch.setitem(app.dependency_overrides, client_ip, lambda: str(IPv6Address(uuid4().int)))
     with psycopg.connect(DSN) as db:
+        db.execute('DELETE FROM service_llm_ip_usage')
         users = {role: create_user(db, f'{role}-{suffix}', PASSWORD, role='admin' if role == 'staff' else 'user')
                  for role in ['alice', 'colleague', 'bob', 'staff', 'unassigned']}
         companies = [db.execute('INSERT INTO service_company(name) VALUES (%s) RETURNING id', (f'{s}-{suffix}',)).fetchone()[0]

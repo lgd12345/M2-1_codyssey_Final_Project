@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useId, useRef, useState } from 'react'
 import { call } from '../api.js'
 import { mailAiUrl, mailTemplateUrl } from '../domain/analysis.js'
 import { mailDraftUrl } from '../domain/chat.js'
@@ -11,6 +11,9 @@ export function MailCompose({ item, departmentKey, csrf, onSent, onChanged }) {
   const [subject, setSubject] = useState('')
   const [body, setBody] = useState('')
   const [instruction, setInstruction] = useState('')
+  const confirmationSelect = useId()
+  const [confirmationKind, setConfirmationKind] = useState('alarm')
+  const [confirmationNotice, setConfirmationNotice] = useState('')
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const draftId = useRef(null)
@@ -30,6 +33,18 @@ export function MailCompose({ item, departmentKey, csrf, onSent, onChanged }) {
       setSubject(data.subject); setBody(data.body)
     } catch (e) { setError(e.message) }
     setBusy('')
+  }
+
+  async function createConfirmation() {
+    setBusy('confirmation'); setError(''); setConfirmationNotice('')
+    try {
+      await call(`/service-requests/${item.id}/confirmation-mail-drafts`, {
+        method: 'POST', csrf, body: { department_key: departmentKey, kind: confirmationKind },
+      })
+      setConfirmationNotice('확인 요청 초안을 만들었습니다. 부서 메일 카드에서 내용을 확인하고 보내세요.')
+      await onChanged?.()
+    } catch (e) { setError(e.message) }
+    finally { setBusy('') }
   }
 
   async function sendMail() {
@@ -62,6 +77,16 @@ export function MailCompose({ item, departmentKey, csrf, onSent, onChanged }) {
           </div>
         </>
       )}
+      {form && <details>
+        <summary>확인 요청 메일 (편집 불가)</summary>
+        <p className="muted small">현재 작성 내용과 별도로, 기술 판단을 확정하지 않는 확인 질문만 담습니다.</p>
+        <label htmlFor={confirmationSelect}>확인 항목</label>
+        <select id={confirmationSelect} value={confirmationKind} disabled={Boolean(busy)} onChange={(e) => setConfirmationKind(e.target.value)}>
+          <option value="alarm">알람 설명</option><option value="part_compatibility">부품 호환</option>
+        </select>
+        <button type="button" className="ghost" disabled={Boolean(busy)} onClick={createConfirmation}>{busy === 'confirmation' ? '작성 중…' : '확인 요청 초안 만들기'}</button>
+        {confirmationNotice && <p className="muted small" role="status">{confirmationNotice}</p>}
+      </details>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="actions">
         <button type="button" className="primary" disabled={!form || Boolean(busy) || !subject.trim() || !body.trim()} onClick={sendMail}>{busy === 'send' ? '보내는 중…' : '보내기'}</button>
