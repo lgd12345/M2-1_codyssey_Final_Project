@@ -5,6 +5,7 @@ import { call } from '../api.js'
 import { CHIPS, chatOpen, chatPageUrl, draftStateLabel, evidenceFrom, handlerLine, mailDraftUrl, proposalCard, proposalUrl, timeline, toolLabel, toolStatus, transportBody } from '../domain/chat.js'
 import { canReanalyze, canStartAnalysis } from '../domain/workflow.js'
 import { AnalysisBubble, PendingNotice } from './AnalysisSection.jsx'
+import { MailReferences } from './MailReferences.jsx'
 import { Modal } from '../ui.jsx'
 import { parseMarkdown } from '../domain/markdown.js'
 
@@ -188,13 +189,14 @@ function MailCard({ draft, itemId, csrf, onChanged }) {
             <input aria-label="메일 제목" value={subject} maxLength={150} onChange={(e) => setSubject(e.target.value)} />
             <textarea aria-label="메일 본문" rows={6} maxLength={4000} value={body} onChange={(e) => setBody(e.target.value)} />
           </>}
+          <MailReferences references={draft.references} />
           {error && <p className="error" role="alert">{error}</p>}
           <div className="actions">
             <button type="button" className="ghost" disabled={busy} onClick={() => act('cancel')}>취소</button>
             <button type="button" className="primary" disabled={busy || !subject.trim() || !body.trim()} onClick={() => act('send')}>보내기</button>
           </div>
         </>
-      ) : <><p><strong>{draft.subject}</strong></p><p className="chat-text">{draft.body}</p></>}
+      ) : <><p><strong>{draft.subject}</strong></p><p className="chat-text">{draft.body}</p><MailReferences references={draft.references} /></>}
     </section>
   )
 }

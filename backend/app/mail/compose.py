@@ -6,6 +6,7 @@ from typing import Any
 
 from psycopg.rows import dict_row
 
+from app.mail import references
 from app.mail.drafts import WORKER_ID, InvalidDraft
 
 SUBJECT = {'service': '[출동 요청]', 'quality': '[품질 보고]', 'parts': '[부품 수배 요청]', 'sales': '[영업 안내 요청]'}
@@ -40,9 +41,6 @@ def compose(connection, number: int, department_key: str) -> dict[str, Any]:
         causes = [f"- {c['title']} (가능성 {c['level']})" for c in result.get('causes', [])]
         if causes:
             lines += ['원인 후보:', *causes]
-        fsr = [e['title'] for e in result.get('evidence', []) if e.get('kind') == 'fsr'][:3]
-        if fsr:
-            lines += [f"참고 FSR: {', '.join(fsr)}", '참고 사례는 기종이 다를 수 있으므로 현장 확인이 필요합니다.']
     subject = re.sub(r'\s+', ' ', f'{SUBJECT[department_key]} {identity} | {machine} {row["reason"]}').strip()[:150]
     return {'departmentKey': department_key, 'departmentName': dept['name'], 'subject': subject,
-            'body': '\n'.join(lines), 'recipients': list(dept['recipients'])}
+            'body': '\n'.join(lines), 'references': references.build(number, result), 'recipients': list(dept['recipients'])}

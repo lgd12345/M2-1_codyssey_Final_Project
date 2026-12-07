@@ -8,9 +8,10 @@ import re
 from typing import Any
 
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
 from app.auth.service import AuthError
-from app.mail import controlled
+from app.mail import controlled, references
 from app.mail.smtp import build_message
 from app.service_requests.analysis import add_history
 
@@ -97,7 +98,7 @@ def departments(connection, *, active_only: bool = True) -> list[dict[str, Any]]
     return [{'key': r['key'], 'name': r['name'], 'description': r['description'], 'hasRecipient': r['has']} for r in rows]
 
 
-def create(connection, number: int, department_key: str, subject: str, body: str, author_id) -> int:
+def create(connection, number: int, department_key: str, subject: str, body: str, author_id, *, mail_references=None) -> int:
     subject, body = clean(subject, body)
     row = connection.execute('SELECT 1 FROM service_request WHERE id=%s', (number,)).fetchone()
     if row is None:
@@ -108,8 +109,9 @@ def create(connection, number: int, department_key: str, subject: str, body: str
     if not dept or not dept[0] or not dept[1]:
         raise InvalidDraft('이 부서는 메일을 받을 수 없습니다. 부서와 수신 주소 등록을 확인해 주세요.')
     return connection.execute(
-        'INSERT INTO service_mail_draft(request_id,department_key,subject,body,created_by) VALUES (%s,%s,%s,%s,%s) RETURNING id',
-        (number, department_key, subject, body, author_id)).fetchone()[0]
+        '''INSERT INTO service_mail_draft(request_id,department_key,subject,body,created_by,mail_references)
+           VALUES (%s,%s,%s,%s,%s,%s) RETURNING id''',
+        (number, department_key, subject, body, author_id, Jsonb(mail_references or []))).fetchone()[0]
 
 
 def confirmation_context(cursor, number: int, department_key: str, kind: controlled.Kind):
@@ -164,7 +166,8 @@ def claim(connection, number: int, draft_id: int, edited: dict[str, str | None],
                 raise NoRecipient()
             cursor.execute("UPDATE service_mail_draft SET status='sending', subject=%s, body=%s WHERE id=%s",
                            (subject, body, draft_id))
-    return {'subject': subject, 'body': body, 'recipients': list(dept['recipients']), 'name': dept['name']}
+    return {'subject': subject, 'body': body if confirmation else references.render(body, row['mail_references']),
+            'recipients': list(dept['recipients']), 'name': dept['name']}
 
 
 async def send(sender, claimed: dict[str, Any]) -> None:

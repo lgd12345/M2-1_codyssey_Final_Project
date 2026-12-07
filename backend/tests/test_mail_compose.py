@@ -34,9 +34,16 @@ def draft_count(identity):
 
 
 @pytest.fixture
-def analysed(setup, use_runner, recorded_mail):
+def analysed(setup, use_runner, recorded_mail, request):
     clients, equipment = setup
-    use_runner(Runner(good_result()))
+    result = good_result()
+    extra_cases = getattr(request, 'param', ())
+    result['evidence'] = [*result['evidence'], *(
+        {'id': f'E{index}', 'kind': 'fsr', 'title': number, 'source': f'{number} · VMCT-05',
+         'excerpt': '공구 교환 중 정지', 'note': '과거 사례는 참고용입니다.'}
+        for index, number in enumerate(extra_cases, start=3)
+    )]
+    use_runner(Runner(result))
     identity = reviewed(clients, equipment)
     yield clients, identity, recorded_mail
     with psycopg.connect(DSN) as db:
@@ -81,7 +88,8 @@ def test_each_department_gets_a_fixed_template_filled_from_the_request(analysed,
 def test_the_template_carries_the_analysis_causes_and_case_numbers_but_never_a_worker_id_or_an_address(analysed):
     clients, identity, _ = analysed
     data = template(clients, identity).json()
-    assert 'ATC 암 구동 불량 (가능성 높음)' in data['body'] and 'FSR-00001' in data['body']
+    assert 'ATC 암 구동 불량 (가능성 높음)' in data['body']
+    assert {'label': '참고 FSR', 'text': 'FSR-00001', 'url': None} in data['references']
     assert 'EMP-' not in data['body'] and '@' not in data['body'] and DEV not in data['subject'] + data['body']
 
 
@@ -91,7 +99,8 @@ def test_without_an_analysis_the_template_still_opens_with_the_request_facts_onl
     from test_service_analysis_api import submit
     identity = submit(clients, equipment)
     data = template(clients, identity).json()
-    assert 'ATC 교환 중 멈춥니다.' in data['body'] and '원인 후보' not in data['body'] and '참고 FSR' not in data['body']
+    assert 'ATC 교환 중 멈춥니다.' in data['body'] and '원인 후보' not in data['body']
+    assert not any(ref['label'] == '참고 FSR' for ref in data['references'])
 
 
 def test_a_customer_message_cannot_smuggle_a_worker_id_into_the_template(setup, use_runner):
@@ -125,17 +134,51 @@ def test_customers_cannot_open_the_template_or_use_ai_compose(analysed, who):
 
 # ---------- AI compose ----------
 
-def test_ai_compose_returns_a_suggestion_that_is_not_saved_or_sent(analysed):
+def test_ai_compose_returns_a_suggestion_that_is_not_saved_or_sent(analysed, monkeypatch):
+    monkeypatch.delenv('MAIL_PUBLIC_ORIGIN', raising=False)
     clients, identity, mail = analysed
     seen = model_returning('[출동 요청] ATC 정지 점검 부탁드립니다', 'F400 ATC 정지 건입니다. 현장 점검을 요청드립니다.')
     answer = ai(clients, identity)
     assert answer.status_code == 200
     assert answer.json() == {'subject': '[출동 요청] ATC 정지 점검 부탁드립니다',
-                             'body': 'F400 ATC 정지 건입니다. 현장 점검을 요청드립니다.'}
+                             'body': 'F400 ATC 정지 건입니다. 현장 점검을 요청드립니다.',
+                             'references': template(clients, identity).json()['references']}
     assert mail.messages == [] and draft_count(identity) == 0
     context = str(seen[0][1].instructions) + str(seen[0][0])
     assert 'ATC 교환 중 멈춥니다.' in context and '서비스' in context and 'untrusted' in context
     assert DEV not in context and '@' not in context  # the model never sees an address
+
+
+@pytest.mark.parametrize('analysed', [('FSR-01829', 'FSR-06102')], indirect=True)
+def test_ai_mail_preserves_server_references_after_edit_and_through_smtp(analysed, monkeypatch):
+    clients, identity, smtp = analysed
+    monkeypatch.setenv('MAIL_PUBLIC_ORIGIN', 'https://support.example.com')
+    model_returning('ATC 점검', 'AI가 만든 본문입니다.')
+    preview = ai(clients, identity).json()
+    link = f'https://support.example.com/#/cases/{identity}'
+    assert preview['references'] == [
+        {'label': '참고 FSR', 'text': 'FSR-00001', 'url': None},
+        {'label': '참고 FSR', 'text': 'FSR-01829', 'url': None},
+        {'label': '참고 FSR', 'text': 'FSR-06102', 'url': None},
+        {'label': '안내', 'text': '참고 사례는 기종이 다를 수 있으므로 현장 확인이 필요합니다.', 'url': None},
+        {'label': '요청 상세', 'text': '분석·대화 보기', 'url': link},
+    ]
+    path = f'{BASE}/{identity}/mail-drafts'
+    made = clients['staff'].post(path, json={'department_key': 'service', 'include_references': True,
+                                          'subject': preview['subject'], 'body': preview['body']})
+    assert made.status_code == 201
+    assert made.json()['item']['mailDrafts'][0]['references'] == preview['references']
+    assert smtp.messages == []
+    sent = clients['staff'].post(f"{path}/{made.json()['id']}/send", json={'body': '운영진이 수정한 본문입니다.'})
+    assert sent.status_code == 200
+    assert sent.json()['item']['mailDrafts'][0]['references'] == preview['references']
+    assert len(smtp.messages) == 1
+    text = smtp.messages[0].get_content()
+    assert '운영진이 수정한 본문입니다.' in text and 'AI가 만든 본문입니다.' not in text
+    assert [line for line in text.splitlines() if line.startswith('참고 FSR:')] == [
+        '참고 FSR: FSR-00001', '참고 FSR: FSR-01829', '참고 FSR: FSR-06102',
+    ]
+    assert link in text and '제공된 정보 없음' not in text
 
 
 def test_the_agent_may_be_given_a_short_instruction_for_the_draft(analysed):

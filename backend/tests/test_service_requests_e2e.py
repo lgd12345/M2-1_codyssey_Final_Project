@@ -53,6 +53,7 @@ def test_browser_flows_through_real_auth_api_and_database(setup, tmp_path, shard
         'DATABASE_URL': os.environ['TEST_DATABASE_URL'],
         'APP_COOKIE_SECURE': '0', 'STATIC_DIR': str(dist),
         'E2E_BASE_URL': f'http://127.0.0.1:{backend_port}',
+        'MAIL_PUBLIC_ORIGIN': f'http://127.0.0.1:{backend_port}',
         'E2E_PASSWORD': PASSWORD,
     }
     for key, who in [('E2E_CUSTOMER', 'alice'), ('E2E_COLLEAGUE', 'colleague'),
